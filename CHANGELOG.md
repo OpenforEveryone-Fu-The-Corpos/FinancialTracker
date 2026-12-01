@@ -1,5 +1,20 @@
 # FiT Patch Notes
 
+## Version 1.1.1
+
+A clean visual overhaul of Simple Mode and tighter, Excel-inspired organization across the whole app — still 100% in FiT's own themes.
+
+### What's New
+* **Full-Bleed Simple Mode (No More Floating Cards)**: Replaced the spaced-out row cards and wasted outer padding with a crisp, edge-to-edge 2-sheet layout.
+* **Compact KPI Ribbon**: Salary, Paid, Open, Free, and Safe-per-Day now sit in one slim summary bar at the top, leaving much more vertical room for your entries.
+* **1-Line Spreadsheet Rows & Live `Σ` Totals**: Subscriptions, debts, and one-time expenses now use flat 1-line rows with row numbers (`#`), subtle grid lines, zebra striping, click-to-select row focus, and sticky `Σ` summary footers on both sides.
+* **Tighter App-Wide Grid**: Subscriptions and Default view now follow the same calm, card-free spreadsheet order.
+* **Easy Windows Installer**: Download `FiT_1.1.1_x64-setup.exe` for a standard Windows install, or grab `FiT.exe` to run it portable.
+
+Studio DLLusion · www.dllusion.com · .keng
+
+---
+
 ## Version 1.1.0
 
 A big quality-of-life update focused on making FiT faster to use, cleaner to read, and fully localized everywhere.

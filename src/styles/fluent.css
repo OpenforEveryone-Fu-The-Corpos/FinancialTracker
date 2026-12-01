@@ -5186,3 +5186,418 @@ select option {
     border-bottom: 1px solid var(--border-subtle);
   }
 }
+
+/* ============================================================================
+ * Simple Mode: Full-Bleed Excel-Ordered 2-Sheet Workspace (Zero Card Clutter)
+ * ============================================================================ */
+.simple-1win-stage.simple-sheets-stage {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg-surface);
+}
+
+.simple-kpi-ribbon {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-card);
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.simple-kpi-cells {
+  display: grid;
+  grid-template-columns: minmax(175px, 1.3fr) repeat(4, minmax(115px, 1fr));
+}
+
+.simple-kpi-cell {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  padding: 7px 14px;
+  border-right: 1px solid var(--border-subtle);
+  text-align: left;
+  min-width: 0;
+}
+
+.simple-kpi-cell:last-child {
+  border-right: none;
+}
+
+.simple-kpi-btn {
+  border-top: none;
+  border-bottom: none;
+  border-left: none;
+  background: transparent;
+  cursor: pointer;
+  transition: background 90ms ease, box-shadow 90ms ease;
+}
+
+.simple-kpi-btn:hover {
+  background: var(--bg-hover);
+}
+
+.simple-kpi-btn.is-active {
+  background: var(--bg-active);
+  box-shadow: inset 0 -2px 0 0 var(--accent);
+}
+
+.simple-kpi-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.simple-kpi-value {
+  font-size: 16px;
+  font-weight: 740;
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+
+.simple-kpi-cell.is-salary .simple-kpi-value,
+.simple-kpi-cell.is-paid .simple-kpi-value {
+  color: var(--simple-paid-color, var(--accent-emerald));
+}
+
+.simple-kpi-cell.is-open .simple-kpi-value {
+  color: var(--simple-open-color, var(--accent-amber));
+}
+
+.simple-kpi-cell.is-free .simple-kpi-value {
+  color: var(--simple-free-color, var(--accent-blue));
+}
+
+.simple-kpi-cell.is-free.is-negative .simple-kpi-value {
+  color: var(--accent-coral);
+}
+
+.simple-kpi-meta {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.simple-kpi-progress {
+  margin: 0 !important;
+  height: 3px !important;
+}
+
+.simple-sheets-split {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  overflow: hidden;
+}
+
+.simple-sheet {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg-surface);
+}
+
+.simple-sheet .simple-pane-header {
+  padding: 6px 12px;
+  min-height: 36px;
+  background: var(--bg-card);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.simple-sheet-body {
+  padding: 0 !important;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.simple-sheet-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+/* Shared 6-column flat spreadsheet grid for Left & Right sheets */
+.simple-sub-grid,
+.simple-exp-grid {
+  display: grid;
+  grid-template-columns: 32px 46px minmax(110px, 1.45fr) minmax(96px, 0.9fr) 98px 54px;
+  gap: 0;
+  align-items: stretch;
+}
+
+.simple-sheet-colhead {
+  flex-shrink: 0;
+  min-height: 28px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-strong);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.simple-sheet-quickadd {
+  flex-shrink: 0;
+  min-height: 36px;
+  background: var(--bg-card);
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.simple-sheet-row {
+  min-height: 36px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  border-radius: 0;
+  transition: background 80ms ease, opacity 100ms ease;
+}
+
+.simple-sheet-row.is-zebra {
+  background: color-mix(in srgb, var(--bg-surface) 44%, var(--bg-card));
+}
+
+.simple-sheet-row:hover {
+  background: var(--bg-hover);
+}
+
+.simple-sheet-row.is-selected-row {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 0 var(--accent);
+}
+
+.simple-sheet-row.is-selected-row .ss-idx {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.simple-sheet-row.is-paid {
+  opacity: 0.7;
+}
+
+.simple-sheet-row.is-paused {
+  opacity: 0.52;
+}
+
+.simple-sheet-row.is-dragging {
+  opacity: 0.35;
+}
+
+.simple-sheet-row.drop-before {
+  box-shadow: inset 0 2px 0 0 var(--accent);
+}
+
+.simple-sheet-row.drop-after {
+  box-shadow: inset 0 -2px 0 0 var(--accent);
+}
+
+.simple-sheet-row:hover .row-hover-actions,
+.simple-sheet-row:focus-within .row-hover-actions {
+  opacity: 1;
+}
+
+.simple-sheet-row:hover .simple-drag-handle {
+  opacity: 1;
+}
+
+.ss-cell {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 0 8px;
+  border-right: 1px solid var(--border-subtle);
+}
+
+.ss-cell:last-child {
+  border-right: none;
+}
+
+.ss-idx {
+  justify-content: center;
+  padding: 0 2px;
+  font-size: 10.5px;
+  color: var(--text-muted);
+  background: color-mix(in srgb, var(--bg-surface) 68%, transparent);
+  user-select: none;
+}
+
+.ss-plus {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.ss-check {
+  justify-content: center;
+  gap: 3px;
+  padding: 0 4px;
+}
+
+.ss-name {
+  gap: 6px;
+  justify-content: space-between;
+}
+
+.ss-meta {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ss-input-cell {
+  padding: 3px 5px;
+}
+
+.ss-input-cell .simple-cell-input {
+  height: 28px;
+  border-radius: var(--radius-sm);
+}
+
+.ss-input-cell .simple-inline-price-wrap {
+  width: 100%;
+}
+
+.ss-cat-cell {
+  padding: 0 6px;
+}
+
+.ss-cat-cell .category-picker-wrap {
+  width: 100%;
+}
+
+.ss-cat-cell .category-picker-trigger {
+  max-width: 100%;
+}
+
+.ss-num {
+  justify-content: flex-end;
+  text-align: right;
+  font-size: 12.5px;
+  font-weight: 620;
+  color: var(--text-primary);
+}
+
+.ss-act {
+  justify-content: flex-end;
+  gap: 2px;
+  padding: 0 5px;
+}
+
+.ss-act .icon-btn {
+  width: 22px;
+  height: 22px;
+}
+
+/* Sticky Σ Summary Footer + Excel Sheet Tabs */
+.simple-sheet-footer {
+  flex-shrink: 0;
+  min-height: 34px;
+  border-top: 1.5px solid var(--border-strong);
+  background: var(--bg-card);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.ss-footer-tabs {
+  padding: 0 6px;
+  overflow: hidden;
+}
+
+.ss-footer-breakdown {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ss-footer-total {
+  font-size: 12.5px;
+  font-weight: 750;
+}
+
+.simple-excel-tabs {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 2px;
+  height: 100%;
+}
+
+.simple-excel-tab {
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 0 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.simple-excel-tab:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.simple-excel-tab.active {
+  color: var(--text-primary);
+  border-bottom-color: var(--accent);
+  background: var(--bg-surface);
+}
+
+/* ============================================================================
+ * App-Wide Excel-Ordered Tightening (Default, Subscriptions & Debts)
+ * ============================================================================ */
+.content-layer {
+  padding: 12px 16px 18px !important;
+  gap: 10px !important;
+}
+
+.sub-group-rows {
+  gap: 0 !important;
+  padding: 0 !important;
+}
+
+.sub-workbench-row {
+  border-radius: 0 !important;
+  border-left: none !important;
+  border-right: none !important;
+  border-top: none !important;
+  border-bottom: 1px solid var(--border-subtle) !important;
+  padding: 6px 12px !important;
+  min-height: 38px !important;
+}
+
+.sub-workbench-row:nth-child(even) {
+  background: color-mix(in srgb, var(--bg-surface) 44%, var(--bg-card));
+}
+
+.aside-card {
+  padding: 10px 12px !important;
+  border-radius: var(--radius-md) !important;
+}
+
+@media (max-width: 900px) {
+  .simple-kpi-cells {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
