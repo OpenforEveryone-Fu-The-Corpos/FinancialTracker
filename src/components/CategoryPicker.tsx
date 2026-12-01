@@ -8,7 +8,8 @@
 // in all copies and derivative works.
 // ============================================================================
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { CategoryScope, CategoryView } from "../bindings";
 import {
   blockMinusKeyDown,
@@ -104,6 +105,7 @@ export interface CategoryPickerProps {
     colorToken: string,
     scope: CategoryScope
   ) => Promise<string | void>;
+  onUpdateCategoryColor?: (category: CategoryView, nextColorToken: string) => Promise<void>;
   onDeleteCategory?: (
     categoryId: string,
     reassignToCategoryId?: string | null
@@ -118,6 +120,7 @@ export const CategoryPicker: React.FC<CategoryPickerProps> = ({
   selectedId,
   onSelect,
   onCreateCategory,
+  onUpdateCategoryColor,
   onDeleteCategory,
   variant = "input",
   placeholder,
@@ -130,7 +133,14 @@ export const CategoryPicker: React.FC<CategoryPickerProps> = ({
   const [highlightIndex, setHighlightIndex] = useState(0);
   const [creating, setCreating] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [recoloringCatId, setRecoloringCatId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [popoverPos, setPopoverPos] = useState<{
+    top: number;
+    left: number;
+    minWidth: number;
+    maxHeight: number;
+  } | null>(null);
 
   const scopedCategories = useMemo(
     () => categories.filter((c) => c.scope === scope),
@@ -146,7 +156,25 @@ export const CategoryPicker: React.FC<CategoryPickerProps> = ({
 
   const wrapRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const filterInputRef = useRef<HTMLInputElement>(null);
+
+  const updatePopoverPosition = useCallback(() => {
+    const trigger = triggerRef.current;
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    const popWidth = Math.max(280, rect.width);
+    const estHeight = 320;
+    const spaceBelow = window.innerHeight - rect.bottom - 12;
+    const spaceAbove = rect.top - 12;
+    const openAbove = spaceBelow < 220 && spaceAbove > spaceBelow;
+    const maxHeight = Math.max(180, Math.min(380, openAbove ? spaceAbove : spaceBelow));
+    const top = openAbove
+      ? Math.max(8, rect.top - Math.min(estHeight, maxHeight) - 6)
+      : Math.min(window.innerHeight - 180, rect.bottom + 6);
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - popWidth - 8));
+    setPopoverPos({ top, left, minWidth: popWidth, maxHeight });
+  }, []);
 
   const selectedCategory = useMemo(
     () =>
@@ -177,13 +205,20 @@ export const CategoryPicker: React.FC<CategoryPickerProps> = ({
   const openPopover = () => {
     setQuery("");
     setPendingDeleteId(null);
+    setRecoloringCatId(null);
     setDeleteError(null);
     const currentIdx = scopedCategories.findIndex((c) => c.id === selectedId);
     setHighlightIndex(currentIdx >= 0 ? currentIdx : 0);
     const opt = CATEGORY_COLOR_OPTIONS[scopedCategories.length % CATEGORY_COLOR_OPTIONS.length];
     setChosenColor(opt.cssBackground ? opt.token : opt.hex);
+    updatePopoverPosition();
     setOpen(true);
   };
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    updatePopoverPosition();
+  }, [open, updatePopoverPosition, recoloringCatId, canCreate]);
 
   useEffect(() => {
     if (!open) return;
@@ -196,9 +231,15 @@ export const CategoryPicker: React.FC<CategoryPickerProps> = ({
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        wrapRef.current &&
+        !wrapRef.current.contains(target) &&
+        (!popoverRef.current || !popoverRef.current.contains(target))
+      ) {
         setOpen(false);
         setPendingDeleteId(null);
+        setRecoloringCatId(null);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
@@ -206,16 +247,28 @@ export const CategoryPicker: React.FC<CategoryPickerProps> = ({
         e.stopPropagation();
         setOpen(false);
         setPendingDeleteId(null);
+        setRecoloringCatId(null);
         triggerRef.current?.focus();
       }
     };
+    const onWindowResize = () => updatePopoverPosition();
+    const onWindowScroll = (e: Event) => {
+      if (popoverRef.current && popoverRef.current.contains(e.target as Node)) {
+        return;
+      }
+      updatePopoverPosition();
+    };
     window.addEventListener("mousedown", onPointerDown);
     window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("resize", onWindowResize);
+    window.addEventListener("scroll", onWindowScroll, true);
     return () => {
       window.removeEventListener("mousedown", onPointerDown);
       window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("resize", onWindowResize);
+      window.removeEventListener("scroll", onWindowScroll, true);
     };
-  }, [open]);
+  }, [open, updatePopoverPosition]);
 
   const handleSelectExisting = async (categoryId: string) => {
     setOpen(false);
@@ -339,157 +392,230 @@ export const CategoryPicker: React.FC<CategoryPickerProps> = ({
         <ChevronDownIcon size={12} className="category-picker-chevron" />
       </button>
 
-      {open && (
-        <div
-          className="category-picker-popover"
-          role="listbox"
-          aria-label={t.selectCategoryLabel}
-          style={{ minWidth: 270 }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <input
-            ref={filterInputRef}
-            type="text"
-            className="input input-sm category-picker-search"
-            value={query}
-            onChange={(e) => {
-              const cleaned = sanitizeLiveTextInput(e.target.value);
-              setQuery(cleaned);
-              setHighlightIndex(0);
+      {open &&
+        popoverPos &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            className="category-picker-popover category-picker-popover-portal"
+            role="listbox"
+            aria-label={t.selectCategoryLabel}
+            style={{
+              position: "fixed",
+              top: popoverPos.top,
+              left: popoverPos.left,
+              minWidth: popoverPos.minWidth,
+              maxHeight: popoverPos.maxHeight,
+              zIndex: 9000,
+              display: "flex",
+              flexDirection: "column",
             }}
-            onKeyDown={handleFilterKeyDown}
-            placeholder={t.findOrCreateCategoryPlaceholder}
-            aria-label={t.findOrCreateCategoryPlaceholder}
-          />
+            onClick={(e) => e.stopPropagation()}
+          >
+            <input
+              ref={filterInputRef}
+              type="text"
+              className="input input-sm category-picker-search"
+              value={query}
+              onChange={(e) => {
+                const cleaned = sanitizeLiveTextInput(e.target.value);
+                setQuery(cleaned);
+                setHighlightIndex(0);
+              }}
+              onKeyDown={handleFilterKeyDown}
+              placeholder={t.findOrCreateCategoryPlaceholder}
+              aria-label={t.findOrCreateCategoryPlaceholder}
+            />
 
-          {deleteError && (
-            <div className="error-banner" style={{ margin: "4px 0", padding: "4px 8px", fontSize: 11 }}>
-              <span>{deleteError}</span>
-            </div>
-          )}
-
-          <div className="category-picker-list">
-            {filteredCategories.map((cat, idx) => {
-              const isHighlighted = activeIdx === idx;
-              const isSelected = cat.id === selectedId;
-              const catBg = resolveCategoryColor(cat.color_token);
-              const isConfirmingDelete = pendingDeleteId === cat.id;
-
-              return (
-                <div
-                  key={cat.id}
-                  className={`category-picker-option ${isHighlighted ? "highlighted" : ""} ${
-                    isSelected ? "selected" : ""
-                  }`}
-                  style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}
-                  onMouseEnter={() => setHighlightIndex(idx)}
-                >
-                  <button
-                    type="button"
-                    role="option"
-                    aria-selected={isSelected}
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 8,
-                      minWidth: 0,
-                      flex: 1,
-                      border: 0,
-                      background: "transparent",
-                      padding: 0,
-                      textAlign: "left",
-                    }}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => void handleSelectExisting(cat.id)}
-                  >
-                    <span className="category-dot" style={{ background: catBg }} />
-                    <span className="category-picker-option-text">
-                      {sanitizeDashFree(cat.title)}
-                    </span>
-                  </button>
-
-                  <span style={{ display: "inline-flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
-                    {isSelected && !isConfirmingDelete && (
-                      <CheckIcon size={12} className="text-emerald" />
-                    )}
-                    {onDeleteCategory && isConfirmingDelete && (
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-danger"
-                        style={{ height: 20, padding: "0 6px", fontSize: 10.5 }}
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handleDeleteOption(cat, true);
-                        }}
-                      >
-                        {t.moveAndDeleteCategory}
-                      </button>
-                    )}
-                    {onDeleteCategory && (
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        style={{ width: 20, height: 20 }}
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handleDeleteOption(cat, false);
-                        }}
-                        title={t.deleteEmptyCategoryHint}
-                        aria-label={t.deleteEmptyCategoryHint}
-                      >
-                        <TrashIcon size={11} />
-                      </button>
-                    )}
-                  </span>
-                </div>
-              );
-            })}
-
-            {filteredCategories.length === 0 && !canCreate && (
-              <div className="category-picker-empty">{t.noCategoriesFound}</div>
-            )}
-          </div>
-
-          {canCreate && (
-            <div className="category-picker-create">
-              <button
-                type="button"
-                role="option"
-                aria-selected={activeIdx === filteredCategories.length}
-                disabled={creating}
-                className={`category-picker-option create-action ${
-                  activeIdx === filteredCategories.length ? "highlighted" : ""
-                }`}
-                onMouseEnter={() => setHighlightIndex(filteredCategories.length)}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => void handleCreate()}
+            {deleteError && (
+              <div
+                className="error-banner"
+                style={{ margin: "4px 0", padding: "4px 8px", fontSize: 11 }}
               >
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 7, minWidth: 0 }}>
-                  <PlusIcon size={12} className="text-emerald" />
-                  <span
-                    className="category-dot"
-                    style={{ background: resolveCategoryColor(chosenColor) }}
-                  />
-                  <span className="category-picker-option-text">
-                    {`${t.createCategoryPrefix} "${trimmedQuery}"`}
-                  </span>
-                </span>
-              </button>
+                <span>{deleteError}</span>
+              </div>
+            )}
 
-              <ColorPaletteSelector
-                value={chosenColor}
-                compact
-                onChange={(nextToken) => {
-                  setChosenColor(nextToken);
-                  setHighlightIndex(filteredCategories.length);
-                }}
-              />
+            <div className="category-picker-list" style={{ overflowY: "auto", flex: "1 1 auto" }}>
+              {filteredCategories.map((cat, idx) => {
+                const isHighlighted = activeIdx === idx;
+                const isSelected = cat.id === selectedId;
+                const catBg = resolveCategoryColor(cat.color_token);
+                const isConfirmingDelete = pendingDeleteId === cat.id;
+                const isRecoloring = recoloringCatId === cat.id;
+
+                return (
+                  <div key={cat.id}>
+                    <div
+                      className={`category-picker-option ${isHighlighted ? "highlighted" : ""} ${
+                        isSelected ? "selected" : ""
+                      }`}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 6,
+                      }}
+                      onMouseEnter={() => setHighlightIndex(idx)}
+                    >
+                      <div
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 8,
+                          minWidth: 0,
+                          flex: 1,
+                        }}
+                      >
+                        {onUpdateCategoryColor ? (
+                          <button
+                            type="button"
+                            className="category-dot-trigger"
+                            style={{ background: catBg }}
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setRecoloringCatId((prev) => (prev === cat.id ? null : cat.id));
+                            }}
+                            title={t.cycleCategoryColorHint}
+                            aria-label={t.cycleCategoryColorHint}
+                          />
+                        ) : (
+                          <span className="category-dot" style={{ background: catBg }} />
+                        )}
+                        <button
+                          type="button"
+                          role="option"
+                          aria-selected={isSelected}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            minWidth: 0,
+                            flex: 1,
+                            border: 0,
+                            background: "transparent",
+                            padding: 0,
+                            textAlign: "left",
+                            color: "inherit",
+                            cursor: "pointer",
+                          }}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => void handleSelectExisting(cat.id)}
+                        >
+                          <span className="category-picker-option-text">
+                            {sanitizeDashFree(cat.title)}
+                          </span>
+                        </button>
+                      </div>
+
+                      <span
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 4,
+                          flexShrink: 0,
+                        }}
+                      >
+                        {isSelected && !isConfirmingDelete && (
+                          <CheckIcon size={12} className="text-emerald" />
+                        )}
+                        {onDeleteCategory && isConfirmingDelete && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-danger"
+                            style={{ height: 20, padding: "0 6px", fontSize: 10.5 }}
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleDeleteOption(cat, true);
+                            }}
+                          >
+                            {t.moveAndDeleteCategory}
+                          </button>
+                        )}
+                        {onDeleteCategory && (
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            style={{ width: 20, height: 20 }}
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleDeleteOption(cat, false);
+                            }}
+                            title={t.deleteEmptyCategoryHint}
+                            aria-label={t.deleteEmptyCategoryHint}
+                          >
+                            <TrashIcon size={11} />
+                          </button>
+                        )}
+                      </span>
+                    </div>
+
+                    {isRecoloring && onUpdateCategoryColor && (
+                      <div className="category-recolor-box" onClick={(e) => e.stopPropagation()}>
+                        <ColorPaletteSelector
+                          value={cat.color_token}
+                          compact
+                          onChange={(nextToken) => {
+                            void onUpdateCategoryColor(cat, nextToken);
+                          }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+
+              {filteredCategories.length === 0 && !canCreate && (
+                <div className="category-picker-empty">{t.noCategoriesFound}</div>
+              )}
             </div>
-          )}
-        </div>
-      )}
+
+            {canCreate ? (
+              <div className="category-picker-create">
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={activeIdx === filteredCategories.length}
+                  disabled={creating}
+                  className={`category-picker-option create-action ${
+                    activeIdx === filteredCategories.length ? "highlighted" : ""
+                  }`}
+                  onMouseEnter={() => setHighlightIndex(filteredCategories.length)}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => void handleCreate()}
+                >
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 7, minWidth: 0 }}>
+                    <PlusIcon size={12} className="text-emerald" />
+                    <span
+                      className="category-dot"
+                      style={{ background: resolveCategoryColor(chosenColor) }}
+                    />
+                    <span className="category-picker-option-text">
+                      {`${t.createCategoryPrefix} "${trimmedQuery}"`}
+                    </span>
+                  </span>
+                </button>
+
+                <ColorPaletteSelector
+                  value={chosenColor}
+                  compact
+                  onChange={(nextToken) => {
+                    setChosenColor(nextToken);
+                    setHighlightIndex(filteredCategories.length);
+                  }}
+                />
+              </div>
+            ) : (
+              <div className="category-picker-footer-hint">
+                <PlusIcon size={11} />
+                <span>{t.categoryDropdownHint}</span>
+              </div>
+            )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

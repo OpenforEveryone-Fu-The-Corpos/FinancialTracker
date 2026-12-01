@@ -1144,6 +1144,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           ensureCategoryInScope={ensureCategoryInScope}
           onEditExpense={openEditExpenseModal}
           onDeleteExpense={onDeleteExpense}
+          onUpsertSubscription={onUpsertSubscription}
           onEditSubscription={openEditSubModal}
           onDeleteSubscription={onDeleteSubscription}
           onMarkDueSubscriptionsPaid={onMarkDueSubscriptionsPaid}

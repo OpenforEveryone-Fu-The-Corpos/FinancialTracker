@@ -26,6 +26,7 @@ import {
   sanitizeCurrencyInput,
   sanitizeLiveTextInput,
 } from "../api/client";
+import { CustomColorsEditor } from "../components/CustomColorsEditor";
 import { DLLusionWordmark, PlusIcon, TrashIcon } from "../components/Icons";
 import { LanguagePicker, useI18n } from "../i18n";
 import { LayoutMode, useThemeAndLayout } from "../theme/themes";
@@ -493,13 +494,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           </div>
                         </div>
                       ) : (
-                        <div className="wireframe-simple">
-                          <div className="wf-topbar" />
-                          <div className="wf-single-col">
-                            <div className="wf-strip" />
-                            <div className="wf-block" />
-                            <div className="wf-block" />
-                            <div className="wf-block" />
+                        <div className="wireframe-simple wireframe-simple-2x2">
+                          <div className="wf-2x2-top">
+                            <div className="wf-2x2-salary" />
+                            <div className="wf-2x2-summary" />
+                          </div>
+                          <div className="wf-2x2-bottom">
+                            <div className="wf-2x2-subs" />
+                            <div className="wf-2x2-expenses" />
                           </div>
                         </div>
                       )}
@@ -649,6 +651,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </button>
               </div>
             </div>
+          </div>
+
+          <div className="settings-section-card">
+            <CustomColorsEditor />
           </div>
         </div>
       )}
