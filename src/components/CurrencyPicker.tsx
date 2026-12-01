@@ -17,7 +17,7 @@ import {
   sanitizeDashFree,
   sanitizeLiveTextInput,
 } from "../api/client";
-import { STRINGS } from "../strings";
+import { useI18n } from "../i18n";
 import { CheckIcon, ChevronDownIcon } from "./Icons";
 
 export interface CurrencyPickerProps {
@@ -33,6 +33,7 @@ export const CurrencyPicker: React.FC<CurrencyPickerProps> = ({
   onChange,
   align = "right",
 }) => {
+  const { t, locale } = useI18n();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [highlightIndex, setHighlightIndex] = useState(0);
@@ -41,17 +42,39 @@ export const CurrencyPicker: React.FC<CurrencyPickerProps> = ({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const filterInputRef = useRef<HTMLInputElement>(null);
 
-  const selectedOption = useMemo(() => resolveCurrencyOption(value), [value]);
+  // Localized currency names (e.g. "Euro", "US-Dollar", "米ドル") via Intl, falling back to English.
+  const localizeName = useMemo(() => {
+    let names: Intl.DisplayNames | null = null;
+    try {
+      names = new Intl.DisplayNames([locale, "en"], { type: "currency" });
+    } catch {
+      names = null;
+    }
+    return (opt: CurrencyOption): CurrencyOption => {
+      if (!names) return opt;
+      try {
+        const localized = names.of(opt.code);
+        if (!localized || localized.toUpperCase() === opt.code) return opt;
+        return { ...opt, name: sanitizeDashFree(localized) };
+      } catch {
+        return opt;
+      }
+    };
+  }, [locale]);
+
+  const selectedOption = useMemo(
+    () => localizeName(resolveCurrencyOption(value)),
+    [value, localizeName]
+  );
 
   const allCurrencies = useMemo<readonly CurrencyOption[]>(() => {
-    const existsInPredefined = PREDEFINED_CURRENCIES.some(
-      (c) => c.code === selectedOption.code
-    );
+    const localized = PREDEFINED_CURRENCIES.map(localizeName);
+    const existsInPredefined = localized.some((c) => c.code === selectedOption.code);
     if (existsInPredefined) {
-      return PREDEFINED_CURRENCIES;
+      return localized;
     }
-    return [selectedOption, ...PREDEFINED_CURRENCIES];
-  }, [selectedOption]);
+    return [selectedOption, ...localized];
+  }, [selectedOption, localizeName]);
 
   const queryLower = useMemo(() => sanitizeDashFree(query).toLowerCase(), [query]);
 
@@ -163,7 +186,7 @@ export const CurrencyPicker: React.FC<CurrencyPickerProps> = ({
         role="combobox"
         aria-expanded={open}
         aria-haspopup="listbox"
-        aria-label={STRINGS.selectCurrencyLabel}
+        aria-label={t.selectCurrencyLabel}
         title={triggerTitle}
         className={`category-picker-trigger variant-input currency-picker-trigger ${
           open ? "open" : ""
@@ -190,7 +213,7 @@ export const CurrencyPicker: React.FC<CurrencyPickerProps> = ({
             align === "right" ? "align-right" : ""
           }`}
           role="listbox"
-          aria-label={STRINGS.selectCurrencyLabel}
+          aria-label={t.selectCurrencyLabel}
           onClick={(e) => e.stopPropagation()}
         >
           <input
@@ -203,8 +226,8 @@ export const CurrencyPicker: React.FC<CurrencyPickerProps> = ({
               setHighlightIndex(0);
             }}
             onKeyDown={handleFilterKeyDown}
-            placeholder={STRINGS.searchCurrencyPlaceholder}
-            aria-label={STRINGS.searchCurrencyPlaceholder}
+            placeholder={t.searchCurrencyPlaceholder}
+            aria-label={t.searchCurrencyPlaceholder}
           />
 
           <div className="category-picker-list currency-picker-list">
@@ -238,7 +261,7 @@ export const CurrencyPicker: React.FC<CurrencyPickerProps> = ({
             })}
 
             {filteredCurrencies.length === 0 && (
-              <div className="category-picker-empty">{STRINGS.noCurrenciesFound}</div>
+              <div className="category-picker-empty">{t.noCurrenciesFound}</div>
             )}
           </div>
         </div>

@@ -17,17 +17,6 @@ import { BUILTIN_LANGUAGES, BUILTIN_TRANSLATIONS, LanguageMeta } from "./locales
 export const STORAGE_LOCALE_KEY = "fit_locale";
 export const STORAGE_CUSTOM_LOCALES_KEY = "fit_custom_locales_v1";
 
-/** Extended world ISO 639-1 / BCP-47 language codes resolvable via WebView2 Intl.DisplayNames */
-const EXTENDED_ISO_CODES: readonly string[] = [
-  "sq", "hy", "az", "eu", "be", "bs", "my", "km", "ka", "GL", "gu", "ha", "is",
-  "ig", "ga", "jv", "kn", "kk", "ky", "lo", "la", "lb", "mk", "mg", "ml", "mt",
-  "mi", "mr", "mn", "ne", "or", "ps", "pa", "qu", "sm", "gd", "sn", "sd", "si",
-  "so", "su", "tg", "te", "tk", "uz", "cy", "xh", "yi", "yo", "zu", "am", "ti",
-  "ku", "ckb", "ug", "bo", "as", "bho", "ceb", "co", "eo", "fy", "haw", "hmn",
-  "ht", "ilo", "rw", "kri", "ln", "lg", "mai", "mni", "lus", "ny", "om", "sa",
-  "nso", "st", "ts", "tt", "ak", "bm", "ee", "ff", "gn", "iu", "kl", "kr",
-];
-
 const RTL_CODES = new Set(["ar", "fa", "he", "ur", "ps", "sd", "yi", "ckb", "ug", "dv"]);
 
 export interface CustomLanguagePack {
@@ -102,36 +91,6 @@ function buildWorldLanguageList(customPacks: Record<string, CustomLanguagePack>)
     }
   }
 
-  // Dynamically discover ~90 additional world languages via Intl.DisplayNames so virtually every language is selectable
-  try {
-    if (typeof Intl !== "undefined" && "DisplayNames" in Intl) {
-      const enNames = new Intl.DisplayNames(["en"], { type: "language" });
-      for (const rawCode of EXTENDED_ISO_CODES) {
-        const code = rawCode.toLowerCase();
-        if (seen.has(code)) continue;
-        let nativeLabel = code;
-        let engLabel = code;
-        try {
-          const selfNames = new Intl.DisplayNames([code], { type: "language" });
-          nativeLabel = selfNames.of(code) ?? code;
-          engLabel = enNames.of(code) ?? code;
-        } catch {
-          continue;
-        }
-        if (!engLabel || engLabel.toLowerCase() === code) continue;
-        seen.add(code);
-        out.push({
-          code,
-          nativeName: nativeLabel.charAt(0).toUpperCase() + nativeLabel.slice(1),
-          englishName: engLabel,
-          rtl: RTL_CODES.has(code),
-        });
-      }
-    }
-  } catch {
-    // fallback to BUILTIN_LANGUAGES only
-  }
-
   return out;
 }
 
@@ -163,6 +122,44 @@ export interface I18nContextValue {
   monthNamesFull: string[];
   monthNamesShort: string[];
   weekdayShortEu: string[];
+  /** Localized short date such as "14. Nov. 2026" or "Nov 14, 2026" (dash free). */
+  formatDate: (date: CalendarDateLike) => string;
+  /** Localized cycle range "Oct 15, 2026 to Nov 14, 2026". */
+  formatCycleRange: (start: CalendarDateLike, end: CalendarDateLike) => string;
+  /** Localized cycle title (month and year of the cycle end, upper case). */
+  formatCycleLabel: (end: CalendarDateLike) => string;
+}
+
+export interface CalendarDateLike {
+  year: number;
+  month: number;
+  day: number;
+}
+
+function buildDateFormatters(locale: string, rangeTo: string) {
+  let dateFmt: Intl.DateTimeFormat | null = null;
+  let monthYearFmt: Intl.DateTimeFormat | null = null;
+  try {
+    dateFmt = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" });
+    monthYearFmt = new Intl.DateTimeFormat(locale, { month: "long", year: "numeric" });
+  } catch {
+    dateFmt = null;
+    monthYearFmt = null;
+  }
+  const toJs = (d: CalendarDateLike) => new Date(d.year, Math.max(0, d.month - 1), d.day || 1, 12);
+  const formatDate = (d: CalendarDateLike): string => {
+    if (!d || !Number.isFinite(d.year)) return "";
+    if (!dateFmt) return `${d.day}/${d.month}/${d.year}`;
+    return sanitizeDashFree(dateFmt.format(toJs(d)));
+  };
+  const formatCycleRange = (start: CalendarDateLike, end: CalendarDateLike): string =>
+    `${formatDate(start)} ${rangeTo} ${formatDate(end)}`;
+  const formatCycleLabel = (end: CalendarDateLike): string => {
+    if (!end || !Number.isFinite(end.year)) return "";
+    if (!monthYearFmt) return `${end.month}/${end.year}`;
+    return sanitizeDashFree(monthYearFmt.format(toJs(end))).toLocaleUpperCase(locale);
+  };
+  return { formatDate, formatCycleRange, formatCycleLabel };
 }
 
 const initialCode = typeof window !== "undefined" ? detectInitialLocale() : "de";
@@ -184,6 +181,7 @@ const I18nContext = createContext<I18nContextValue>({
   ],
   monthNamesShort: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
   weekdayShortEu: ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"],
+  ...buildDateFormatters("en", "to"),
 });
 
 export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -343,8 +341,11 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [locale]);
 
+  const dateFormatters = useMemo(() => buildDateFormatters(locale, t.rangeTo), [locale, t.rangeTo]);
+
   const value = useMemo<I18nContextValue>(
     () => ({
+      ...dateFormatters,
       locale,
       isRtl,
       t,
@@ -357,6 +358,7 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
       weekdayShortEu,
     }),
     [
+      dateFormatters,
       locale,
       isRtl,
       t,
@@ -457,9 +459,11 @@ export const LanguagePicker: React.FC<LanguagePickerProps> = ({
 
       {open && (
         <div
-          className="category-picker-popover"
+          className="category-picker-popover language-picker-popover"
           style={{
-            minWidth: 250,
+            width: 248,
+            minWidth: 0,
+            maxWidth: "calc(100vw - 16px)",
             maxHeight: 330,
             right: align === "right" ? 0 : undefined,
             left: align === "left" ? 0 : undefined,
@@ -494,7 +498,7 @@ export const LanguagePicker: React.FC<LanguagePickerProps> = ({
                       {lang.isCustom ? " ★" : ""}
                     </span>
                     <span style={{ fontSize: 10.5, color: "var(--text-muted)" }}>
-                      {lang.englishName} ({lang.code})
+                      {lang.englishName} · {lang.code}
                     </span>
                   </span>
                   {isSel && <CheckIcon size={12} className="text-emerald" />}

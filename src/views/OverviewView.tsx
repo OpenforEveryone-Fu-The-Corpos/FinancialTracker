@@ -37,7 +37,6 @@ import {
   CATEGORY_COLOR_OPTIONS,
   centsToEuInput,
   detectClampedPayday,
-  formatBillingDayBadge,
   formatCalendarDateSlash,
   formatCentsClient,
   formatLabelWithCurrency,
@@ -49,7 +48,9 @@ import {
   todayCalendarDate,
   unwrapCommand,
 } from "../api/client";
+import { CategoryManagerButton } from "../components/CategoryManagerPopover";
 import { CategoryPicker, ColorPaletteSelector } from "../components/CategoryPicker";
+import { ContextMenuEntry, useContextMenu } from "../components/ContextMenu";
 import { CurrencyPicker } from "../components/CurrencyPicker";
 import { FluentDatePicker } from "../components/FluentDatePicker";
 import {
@@ -58,15 +59,18 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   DragGripIcon,
+  EditIcon,
   InfoIcon,
   PlusIcon,
+  RenameIcon,
   TrashIcon,
 } from "../components/Icons";
 import { InlineEditableText } from "../components/InlineEditableText";
 import { AppPage, NavCategoryItem, NavigationPane } from "../components/NavigationPane";
 import { QuickExpenseBar } from "../components/QuickExpenseBar";
-import { usePointerDrag } from "../components/usePointerDrag";
+import { DragItemMeta, usePointerDrag } from "../components/usePointerDrag";
 import { useI18n } from "../i18n";
+import { billingDayLabel, paymentStatusLabel } from "../i18n/labels";
 import { useThemeAndLayout } from "../theme/themes";
 import { DebtsView } from "./DebtsView";
 import { SettingsView } from "./SettingsView";
@@ -191,9 +195,14 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   onDismissGuardNotice,
   onLoadGuardLog,
 }) => {
-  const { t, monthNamesFull, monthNamesShort } = useI18n();
+  const { t, monthNamesFull, monthNamesShort, formatDate } = useI18n();
   const { layout, setLayout } = useThemeAndLayout();
-  const rowStride = 46;
+  const ctx = useContextMenu();
+  const [renameTriggers, setRenameTriggers] = useState<Record<string, number>>({});
+  const [selectedRowKey, setSelectedRowKey] = useState<string | null>(null);
+  const bumpRename = (key: string) =>
+    setRenameTriggers((prev) => ({ ...prev, [key]: (prev[key] ?? 0) + 1 }));
+  const rowStride = 40;
 
   const {
     cycle_header,
@@ -382,9 +391,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         categoryTitle: exp.category_title,
         categoryColor: resolveCategoryColor(exp.category_color),
         typeBadge: t.entryTypeExpense,
-        dateOrDayInfo: exp.occurred_on_human,
+        dateOrDayInfo: formatDate(exp.occurred_date),
         paymentStatus: exp.payment_status,
-        statusLabel: exp.payment_status === "Paid" ? t.paidStatus : t.openStatus,
+        statusLabel: paymentStatusLabel(t, exp.payment_status),
         cycleIndex: exp.cycle_index,
         sortRank: exp.sort_rank,
         rawExpense: exp,
@@ -405,7 +414,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         categoryTitle: sub.category_title,
         categoryColor: resolveCategoryColor(sub.category_color),
         typeBadge: sub.cadence === "Yearly" ? `${t.cadenceYearly} ${t.entryTypeSubscription}` : t.entryTypeSubscription,
-        dateOrDayInfo: formatBillingDayBadge(sub.billing_day),
+        dateOrDayInfo: billingDayLabel(t, sub.billing_day),
         paymentStatus: sub.payment_status,
         statusLabel: sub.payment_status === "Paid" ? t.paidStatus : t.openStatus,
         cycleIndex: cycle_header.cycle_index,
@@ -442,7 +451,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
     }
 
     return rows;
-  }, [expenses, subscriptions, debts, debt_module.enabled, cycle_header.cycle_index, t]);
+  }, [expenses, subscriptions, debts, debt_module.enabled, cycle_header.cycle_index, t, formatDate]);
 
   const counts = useMemo(() => {
     let openCount = 0;
@@ -478,9 +487,58 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
   const expDrag = usePointerDrag({
     items: expenseDragMetas,
+    dropContainerAttr: "",
     onReorder: (id, _targetCat, prevRank, nextRank) =>
       onMoveRank("SingleExpense", id, null, prevRank, nextRank),
   });
+
+  // Subscriptions and debts in the ledger can be reordered too (each only among its own kind).
+  const subDragMetas = useMemo<DragItemMeta[]>(
+    () =>
+      subscriptions.map((s) => ({
+        id: s.id,
+        label: s.title,
+        subtitle: s.cycle_charge_formatted,
+        categoryId: null,
+        sortRank: s.sort_rank,
+      })),
+    [subscriptions]
+  );
+  const subDrag = usePointerDrag({
+    items: subDragMetas,
+    itemAttr: "data-drag-sub-id",
+    dropContainerAttr: "",
+    onReorder: (id, _targetCat, prevRank, nextRank) =>
+      onMoveRank("Subscription", id, null, prevRank, nextRank),
+  });
+
+  const debtDragMetas = useMemo<DragItemMeta[]>(
+    () =>
+      debts.map((d) => ({
+        id: d.id,
+        label: d.creditor_name,
+        subtitle: d.monthly_installment_formatted,
+        categoryId: null,
+        sortRank: d.sort_rank,
+      })),
+    [debts]
+  );
+  const debtDrag = usePointerDrag({
+    items: debtDragMetas,
+    itemAttr: "data-drag-debt-id",
+    dropContainerAttr: "",
+    onReorder: (id, _targetCat, prevRank, nextRank) =>
+      onMoveRank("Debt", id, null, prevRank, nextRank),
+  });
+
+  const dragForKind = (kind: ItemKind) =>
+    kind === "SingleExpense" ? expDrag : kind === "Subscription" ? subDrag : debtDrag;
+  const dragAttrForKind = (kind: ItemKind) =>
+    kind === "SingleExpense"
+      ? "data-drag-item-id"
+      : kind === "Subscription"
+      ? "data-drag-sub-id"
+      : "data-drag-debt-id";
 
   const catDragMetas = useMemo(
     () =>
@@ -965,18 +1023,16 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
     </>
   );
 
-  const renderLedgerRowCells = (item: UnifiedLedgerItem) => {
+  const renderLedgerRowCells = (item: UnifiedLedgerItem, rowIndex: number) => {
     const isPaid = item.paymentStatus === "Paid";
-    const isExpense = item.kind === "SingleExpense";
-    const isDragging = isExpense && expDrag.dragging?.id === item.id;
+    const rowDrag = dragForKind(item.kind);
+    const dragAttr = dragAttrForKind(item.kind);
+    const isDragging = rowDrag.dragging?.id === item.id;
     const isDropBefore =
-      isExpense &&
-      expDrag.dropTarget?.targetId === item.id &&
-      expDrag.dropTarget.position === "before";
+      rowDrag.dropTarget?.targetId === item.id && rowDrag.dropTarget.position === "before";
     const isDropAfter =
-      isExpense &&
-      expDrag.dropTarget?.targetId === item.id &&
-      expDrag.dropTarget.position === "after";
+      rowDrag.dropTarget?.targetId === item.id && rowDrag.dropTarget.position === "after";
+    const isSelected = selectedRowKey === item.rowKey;
 
     const rowScope: CategoryScope =
       item.kind === "SingleExpense"
@@ -991,17 +1047,55 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         ? "Subscription"
         : "Debt";
 
+    const dragAttrs: Record<string, string> = { [dragAttr]: item.id };
+
     return (
       <div
         key={item.rowKey}
-        data-drag-item-id={isExpense ? item.id : undefined}
-        className={`table-row-grid ${isDragging ? "is-dragging" : ""} ${
+        {...dragAttrs}
+        className={`table-row-grid sheet-row ${rowIndex % 2 === 1 ? "is-zebra" : ""} ${
+          isSelected ? "is-selected-row" : ""
+        } ${isDragging ? "is-dragging" : ""} ${
           isDropBefore ? "drop-before" : isDropAfter ? "drop-after" : ""
         }`}
+        onClick={() => setSelectedRowKey(item.rowKey)}
+        onContextMenu={(e) => {
+          setSelectedRowKey(item.rowKey);
+          const entries: ContextMenuEntry[] = [
+            { id: "hdr", header: item.title },
+            {
+              id: "rename",
+              label: t.contextRename,
+              icon: <RenameIcon size={13} />,
+              onSelect: () => bumpRename(item.rowKey),
+            },
+            {
+              id: "edit",
+              label: t.editItem,
+              icon: <EditIcon size={13} />,
+              onSelect: () => handleEditRow(item),
+            },
+            {
+              id: "toggle",
+              label: isPaid ? t.markAsOpen : t.markAsPaid,
+              icon: <CheckIcon size={13} />,
+              onSelect: () => onTogglePaid(item.kind, item.id, item.cycleIndex),
+            },
+            { id: "sep", separator: true },
+            {
+              id: "delete",
+              label: t.deleteItem,
+              icon: <TrashIcon size={13} />,
+              danger: true,
+              onSelect: () => handleDeleteRow(item),
+            },
+          ];
+          ctx.openAt(e, entries);
+        }}
         onKeyDown={(e) => {
-          if (isExpense && e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+          if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
             e.preventDefault();
-            expDrag.handleKeyboardReorder(
+            rowDrag.handleKeyboardReorder(
               {
                 id: item.id,
                 label: item.title,
@@ -1014,38 +1108,44 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           }
         }}
       >
-        <div>
+        <div className="sheet-cell sheet-row-idx tabular-nums">{rowIndex + 1}</div>
+
+        <div className="sheet-cell">
           <button
             type="button"
             className={`status-toggle-pill ${isPaid ? "paid" : "open"}`}
-            onClick={() => onTogglePaid(item.kind, item.id, item.cycleIndex)}
+            onClick={(e) => {
+              e.stopPropagation();
+              void onTogglePaid(item.kind, item.id, item.cycleIndex);
+            }}
           >
             {isPaid && <CheckIcon size={11} />}
             {item.statusLabel}
           </button>
         </div>
 
-        <div style={{ minWidth: 0, display: "flex", alignItems: "center", gap: 8 }}>
+        <div className="sheet-cell sheet-cell-title">
           <InlineEditableText
             value={item.title}
+            editingTrigger={renameTriggers[item.rowKey]}
             onCommit={(nextTitle) => onRenameInline(item.renameKind, item.id, nextTitle)}
           />
           <span
             className="tabular-nums"
-            style={{ fontSize: 11.5, color: "var(--text-muted)", flexShrink: 0 }}
+            style={{ fontSize: 11, color: "var(--text-muted)", flexShrink: 0 }}
           >
             {item.dateOrDayInfo}
           </span>
         </div>
 
-        <div className="tabular-nums selectable-text" style={{ fontWeight: 600 }}>
+        <div className="sheet-cell sheet-cell-num tabular-nums selectable-text" style={{ fontWeight: 600 }}>
           {item.amountFormatted}
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+        <div className="sheet-cell sheet-cell-cat">
           <span
             style={{
-              fontSize: 11,
+              fontSize: 10.5,
               color: "var(--text-muted)",
               whiteSpace: "nowrap",
               flexShrink: 0,
@@ -1062,11 +1162,20 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             onCreateCategory={(title, colorToken, scope) =>
               onUpsertCategory({ id: null, title, color_token: colorToken, scope })
             }
+            onRenameCategory={(catId, nextTitle) => onRenameInline("Category", catId, nextTitle)}
+            onUpdateCategoryColor={async (cat, nextColorToken) => {
+              await onUpsertCategory({
+                id: cat.id,
+                title: cat.title,
+                color_token: nextColorToken,
+                scope: cat.scope,
+              });
+            }}
             onDeleteCategory={onDeleteCategory}
           />
         </div>
 
-        <div className="row-hover-actions" style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 4 }}>
+        <div className="sheet-cell sheet-cell-actions row-hover-actions">
           <button
             type="button"
             className="btn btn-sm btn-ghost"
@@ -1082,27 +1191,25 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           >
             <TrashIcon />
           </button>
-          {isExpense && (
-            <button
-              type="button"
-              className="drag-handle"
-              onPointerDown={(e) =>
-                expDrag.startDrag(
-                  {
-                    id: item.id,
-                    label: item.title,
-                    subtitle: item.amountFormatted,
-                    categoryId: null,
-                    sortRank: item.sortRank,
-                  },
-                  e
-                )
-              }
-              title="Drag to reorder"
-            >
-              <DragGripIcon />
-            </button>
-          )}
+          <button
+            type="button"
+            className="drag-handle"
+            onPointerDown={(e) =>
+              rowDrag.startDrag(
+                {
+                  id: item.id,
+                  label: item.title,
+                  subtitle: item.amountFormatted,
+                  categoryId: null,
+                  sortRank: item.sortRank,
+                },
+                e
+              )
+            }
+            title={t.dragToReorder}
+          >
+            <DragGripIcon />
+          </button>
         </div>
       </div>
     );
@@ -1113,10 +1220,10 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       <button
         type="button"
         className="layout-toggle-btn active"
-        onClick={() => setLayout("microsoft")}
-        title={t.layoutMicrosoftDesc}
+        onClick={() => setLayout("default")}
+        title={t.layoutDefaultDesc}
       >
-        {t.layoutMicrosoft}
+        {t.layoutDefault}
       </button>
       <button
         type="button"
@@ -1131,6 +1238,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
   return (
     <>
+      {ctx.menu}
       {layout === "simple" ? (
         <SimpleSinglePageView
           payload={payload}
@@ -1192,6 +1300,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               setPage("overview");
               setCategoryFilter((prev) => (prev === id ? "all" : id));
             }}
+            onRenameCategory={(catId, nextTitle) => onRenameInline("Category", catId, nextTitle)}
+            onDeleteCategory={(catId) => onDeleteCategory(catId)}
             autoLockMinutes={autoLockMinutes}
           />
 
@@ -1298,93 +1408,97 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               </div>
             )}
 
-            {/* Unified Hero Card (Available + Breakdown + Interactive Metrics — zero duplicate KPI strip) */}
-            <section className="hero-card" aria-label={t.heroAvailableLabel}>
-              <div className="hero-main">
-                <span className="hero-label">
-                  {rollover_strip.available_is_negative ? t.heroOverspentLabel : t.heroAvailableLabel}
-                </span>
-                <span
-                  className={`hero-amount tabular-nums selectable-text ${
-                    rollover_strip.available_is_negative ? "negative" : ""
-                  }`}
-                >
-                  {rollover_strip.available_for_next_cycle_formatted}
-                </span>
-                <span className="hero-sub tabular-nums">
-                  {daysLeft} {t.heroDaysLeftSuffix}
-                  {perDayCents > 0 && (
-                    <>
-                      {" · "}
-                      <strong>
-                        {fmt(perDayCents)} {t.heroPerDaySuffix}
-                      </strong>
-                    </>
-                  )}
-                  {rollover_strip.previous_carryover_cents !== 0 && (
-                    <>
-                      {" · "}
-                      {t.heroCarryoverPrefix} {rollover_strip.previous_carryover_formatted}
-                    </>
-                  )}
-                </span>
-                {prior_cycle_preview && (
-                  <span>
-                    <button
-                      type="button"
-                      className="hero-link"
-                      onClick={() => setPriorPopoverOpen((v) => !v)}
-                    >
-                      {t.priorCycleBreakdown}
-                    </button>
+            {/* Excel-Principle Compact KPI Summary Ribbon (FiT Design) */}
+            <section className="sheet-kpi-ribbon" aria-label={t.heroAvailableLabel}>
+              <div className="sheet-kpi-cells">
+                <div className="sheet-kpi-cell sheet-kpi-primary">
+                  <span className="sheet-kpi-label">
+                    {rollover_strip.available_is_negative ? t.heroOverspentLabel : t.heroAvailableLabel}
                   </span>
-                )}
+                  <span
+                    className={`sheet-kpi-value-lg tabular-nums selectable-text ${
+                      rollover_strip.available_is_negative ? "negative" : ""
+                    }`}
+                  >
+                    {rollover_strip.available_for_next_cycle_formatted}
+                  </span>
+                  <span className="sheet-kpi-meta tabular-nums">
+                    {daysLeft} {t.heroDaysLeftSuffix}
+                    {perDayCents > 0 && (
+                      <>
+                        {" · "}
+                        <strong>{fmt(perDayCents)} {t.heroPerDaySuffix}</strong>
+                      </>
+                    )}
+                    {prior_cycle_preview && (
+                      <>
+                        {" · "}
+                        <button
+                          type="button"
+                          className="hero-link"
+                          onClick={() => setPriorPopoverOpen((v) => !v)}
+                        >
+                          {t.priorCycleBreakdown}
+                        </button>
+                      </>
+                    )}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  className="sheet-kpi-cell sheet-kpi-btn"
+                  onClick={() => openEntryModal("income")}
+                  title={t.adjustSalaryButton}
+                >
+                  <span className="sheet-kpi-label">{t.kpiSalary}</span>
+                  <span className="sheet-kpi-value text-emerald tabular-nums">
+                    {rollover_strip.salary_formatted}
+                  </span>
+                  {rollover_strip.previous_carryover_cents !== 0 && (
+                    <span className="sheet-kpi-meta tabular-nums">
+                      {t.heroCarryoverPrefix} {rollover_strip.previous_carryover_formatted}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  className={`sheet-kpi-cell sheet-kpi-btn ${statusFilter === "paid" ? "is-active" : ""}`}
+                  onClick={() => setStatusFilter((prev) => (prev === "paid" ? "all" : "paid"))}
+                >
+                  <span className="sheet-kpi-label">{t.heroLegendPaid}</span>
+                  <span className="sheet-kpi-value text-emerald tabular-nums">
+                    {fmt(ledgerPaidCents)}
+                  </span>
+                  <span className="sheet-kpi-meta tabular-nums">{counts.paidCount} {t.paidSuffix}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className={`sheet-kpi-cell sheet-kpi-btn ${statusFilter === "open" ? "is-active" : ""}`}
+                  onClick={() => setStatusFilter((prev) => (prev === "open" ? "all" : "open"))}
+                >
+                  <span className="sheet-kpi-label">{t.heroLegendOpen}</span>
+                  <span className="sheet-kpi-value text-amber tabular-nums">{openFormatted}</span>
+                  <span className="sheet-kpi-meta tabular-nums">{counts.openCount} {t.openFilter}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="sheet-kpi-cell sheet-kpi-btn"
+                  onClick={() => setPage("subscriptions")}
+                >
+                  <span className="sheet-kpi-label">{t.kpiFixed}</span>
+                  <span className="sheet-kpi-value tabular-nums">{fmt(fixedMonthlyCents)}</span>
+                  <span className="sheet-kpi-meta tabular-nums">{t.heroLegendFree}: {fmt(freeCents)}</span>
+                </button>
               </div>
 
-              <div className="hero-breakdown">
-                <div className="segment-bar" aria-hidden="true">
-                  <span className="segment-paid" style={{ width: barPct(ledgerPaidCents) }} />
-                  <span className="segment-open" style={{ width: barPct(counts.openCents) }} />
-                  <span className="segment-free" style={{ width: barPct(freeCents) }} />
-                </div>
-                <div className="hero-legend tabular-nums">
-                  <span>
-                    <span className="legend-swatch segment-paid" />
-                    {t.heroLegendPaid} {fmt(ledgerPaidCents)}
-                  </span>
-                  <span>
-                    <span className="legend-swatch segment-open" />
-                    {t.heroLegendOpen} {openFormatted}
-                  </span>
-                  <span>
-                    <span className="legend-swatch segment-free" />
-                    {t.heroLegendFree} {fmt(freeCents)}
-                  </span>
-                </div>
-
-                <div className="hero-inline-metrics tabular-nums">
-                  <button
-                    type="button"
-                    className="hero-metric-chip interactive"
-                    onClick={() => openEntryModal("income")}
-                    title={t.adjustSalaryButton}
-                  >
-                    <span className="hero-metric-k">{t.kpiSalary}</span>
-                    <span className="hero-metric-v text-emerald">{rollover_strip.salary_formatted}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="hero-metric-chip interactive"
-                    onClick={() => setPage("subscriptions")}
-                  >
-                    <span className="hero-metric-k">{t.kpiFixed}</span>
-                    <span className="hero-metric-v">{fmt(fixedMonthlyCents)}</span>
-                  </button>
-                  <div className="hero-metric-chip">
-                    <span className="hero-metric-k">{t.kpiOpen}</span>
-                    <span className="hero-metric-v text-amber">{counts.openCount} · {openFormatted}</span>
-                  </div>
-                </div>
+              <div className="segment-bar sheet-kpi-progress" aria-hidden="true">
+                <span className="segment-paid" style={{ width: barPct(ledgerPaidCents) }} />
+                <span className="segment-open" style={{ width: barPct(counts.openCents) }} />
+                <span className="segment-free" style={{ width: barPct(freeCents) }} />
               </div>
 
               {priorPopoverOpen && prior_cycle_preview && (
@@ -1450,6 +1564,15 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               onCreateCategory={(title, colorToken, scope) =>
                 onUpsertCategory({ id: null, title, color_token: colorToken, scope })
               }
+              onRenameCategory={(catId, nextTitle) => onRenameInline("Category", catId, nextTitle)}
+              onUpdateCategoryColor={async (cat, nextColorToken) => {
+                await onUpsertCategory({
+                  id: cat.id,
+                  title: cat.title,
+                  color_token: nextColorToken,
+                  scope: cat.scope,
+                });
+              }}
               onDeleteCategory={onDeleteCategory}
               ensureCategoryInScope={ensureCategoryInScope}
             />
@@ -1503,13 +1626,32 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       >
                         {t.groupByCategory}
                       </button>
+                      <CategoryManagerButton
+                        categories={categories}
+                        showDebts={debt_module.enabled}
+                        onCreateCategory={(title, colorToken, scope) =>
+                          onUpsertCategory({ id: null, title, color_token: colorToken, scope })
+                        }
+                        onRenameCategory={(catId, nextTitle) =>
+                          onRenameInline("Category", catId, nextTitle)
+                        }
+                        onUpdateCategoryColor={async (cat, nextColorToken) => {
+                          await onUpsertCategory({
+                            id: cat.id,
+                            title: cat.title,
+                            color_token: nextColorToken,
+                            scope: cat.scope,
+                          });
+                        }}
+                        onDeleteCategory={onDeleteCategory}
+                      />
                       <button
                         type="button"
                         className={`btn btn-sm btn-ghost ${showCategoryRow ? "is-on" : ""}`}
                         aria-expanded={showCategoryRow}
                         onClick={() => setShowCategoryRow((v) => !v)}
                       >
-                        {t.manageCategories}
+                        {t.filterLabel}
                       </button>
                     </div>
                   </div>
@@ -1717,13 +1859,14 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   </div>
                 ) : (
                   <div className="ledger-card-scroll">
-                    <div className="ledger-table-box">
-                      <div className="ledger-table-head">
-                        <div>{t.colStatus}</div>
-                        <div>{t.colTitle}</div>
-                        <div>{t.colAmount}</div>
-                        <div>{t.colTypeCategory}</div>
-                        <div style={{ textAlign: "right" }}>{t.colAction}</div>
+                    <div className="ledger-table-box sheet-table-box">
+                      <div className="ledger-table-head sheet-head">
+                        <div className="sheet-cell sheet-row-idx">#</div>
+                        <div className="sheet-cell">{t.colStatus}</div>
+                        <div className="sheet-cell">{t.colTitle}</div>
+                        <div className="sheet-cell sheet-cell-num">{t.colAmount}</div>
+                        <div className="sheet-cell">{t.colTypeCategory}</div>
+                        <div className="sheet-cell sheet-cell-actions">{t.colAction}</div>
                       </div>
 
                       {viewMode === "combined" ? (
@@ -1750,7 +1893,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                                     right: 0,
                                   }}
                                 >
-                                  {renderLedgerRowCells(item)}
+                                  {renderLedgerRowCells(item, absIdx)}
                                 </div>
                               );
                             })}
@@ -1758,56 +1901,93 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                         </div>
                       ) : (
                         <div className="virtual-table-body">
-                          {orderedCategories.map((cat) => {
-                            const catItems = filteredItems.filter((i) => i.categoryId === cat.id);
-                            if (catItems.length === 0) return null;
-                            const subtotal = catItems.reduce((sum, i) => sum + i.amountCents, 0);
-                            const isFilteredToCat = categoryFilter === cat.id;
+                          {(() => {
+                            let runningIdx = 0;
+                            return orderedCategories.map((cat) => {
+                              const catItems = filteredItems.filter((i) => i.categoryId === cat.id);
+                              if (catItems.length === 0) return null;
+                              const subtotal = catItems.reduce((sum, i) => sum + i.amountCents, 0);
+                              const isFilteredToCat = categoryFilter === cat.id;
 
-                            return (
-                              <div key={cat.id}>
-                                <div
-                                  role="button"
-                                  tabIndex={0}
-                                  data-filter-cat-id={cat.id}
-                                  className="group-section-header"
-                                  style={{ cursor: "pointer" }}
-                                  onClick={() =>
-                                    setCategoryFilter((prev) => (prev === cat.id ? "all" : cat.id))
-                                  }
-                                >
-                                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                                    {renderCategoryColorSwatches(cat, "group")}
-                                    <InlineEditableText
-                                      value={cat.title}
-                                      onCommit={(nextTitle) =>
-                                        onRenameInline("Category", cat.id, nextTitle)
-                                      }
-                                    />
-                                    <span
-                                      className="tabular-nums"
-                                      style={{
-                                        color: isFilteredToCat
-                                          ? "var(--accent-emerald)"
-                                          : "var(--text-muted)",
-                                      }}
-                                    >
-                                      ({catItems.length})
-                                    </span>
+                              return (
+                                <div key={cat.id}>
+                                  <div
+                                    role="button"
+                                    tabIndex={0}
+                                    data-filter-cat-id={cat.id}
+                                    className="group-section-header"
+                                    style={{ cursor: "pointer" }}
+                                    onClick={() =>
+                                      setCategoryFilter((prev) => (prev === cat.id ? "all" : cat.id))
+                                    }
+                                  >
+                                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                      {renderCategoryColorSwatches(cat, "group")}
+                                      <InlineEditableText
+                                        value={cat.title}
+                                        onCommit={(nextTitle) =>
+                                          onRenameInline("Category", cat.id, nextTitle)
+                                        }
+                                      />
+                                      <span
+                                        className="tabular-nums"
+                                        style={{
+                                          color: isFilteredToCat
+                                            ? "var(--accent-emerald)"
+                                            : "var(--text-muted)",
+                                        }}
+                                      >
+                                        ({catItems.length})
+                                      </span>
+                                    </div>
+                                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                                      <span className="tabular-nums text-coral selectable-text">
+                                        {formatCentsClient(subtotal, currency, true)}
+                                      </span>
+                                      {renderCategoryDeleteControls(cat)}
+                                    </div>
                                   </div>
-                                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                                    <span className="tabular-nums text-coral selectable-text">
-                                      {formatCentsClient(subtotal, currency, true)}
-                                    </span>
-                                    {renderCategoryDeleteControls(cat)}
-                                  </div>
+                                  {catItems.map((item) => {
+                                    const idx = runningIdx++;
+                                    return renderLedgerRowCells(item, idx);
+                                  })}
                                 </div>
-                                {catItems.map((item) => renderLedgerRowCells(item))}
-                              </div>
-                            );
-                          })}
+                              );
+                            });
+                          })()}
                         </div>
                       )}
+
+                      {/* Excel-style Sticky Σ Summary Footer */}
+                      {(() => {
+                        const filteredTotal = filteredItems.reduce((s, i) => s + i.amountCents, 0);
+                        const filteredPaid = filteredItems
+                          .filter((i) => i.paymentStatus === "Paid")
+                          .reduce((s, i) => s + i.amountCents, 0);
+                        const filteredOpen = filteredTotal - filteredPaid;
+                        return (
+                          <div className="sheet-summary-footer tabular-nums">
+                            <div className="sheet-cell sheet-row-idx sheet-sigma">Σ</div>
+                            <div className="sheet-cell sheet-summary-count">
+                              {filteredItems.length}
+                            </div>
+                            <div className="sheet-cell sheet-summary-breakdown">
+                              <span className="text-emerald">
+                                {t.heroLegendPaid}: {fmt(filteredPaid)}
+                              </span>
+                              <span style={{ opacity: 0.4 }}>·</span>
+                              <span className="text-amber">
+                                {t.heroLegendOpen}: {fmt(filteredOpen)}
+                              </span>
+                            </div>
+                            <div className="sheet-cell sheet-cell-num sheet-summary-total selectable-text">
+                              {fmt(filteredTotal)}
+                            </div>
+                            <div className="sheet-cell" />
+                            <div className="sheet-cell" />
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
                 )}
@@ -2117,6 +2297,15 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                         onCreateCategory={(title, colorToken, scope) =>
                           onUpsertCategory({ id: null, title, color_token: colorToken, scope })
                         }
+                        onRenameCategory={(catId, nextTitle) => onRenameInline("Category", catId, nextTitle)}
+                        onUpdateCategoryColor={async (cat, nextColorToken) => {
+                          await onUpsertCategory({
+                            id: cat.id,
+                            title: cat.title,
+                            color_token: nextColorToken,
+                            scope: cat.scope,
+                          });
+                        }}
                         onDeleteCategory={onDeleteCategory}
                       />
                     </div>
@@ -2163,7 +2352,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="field-label">Cadence</label>
+                      <label className="field-label">{t.cadenceLabel}</label>
                       <select
                         className="input"
                         value={subCadence}
@@ -2217,6 +2406,15 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                         onCreateCategory={(title, colorToken, scope) =>
                           onUpsertCategory({ id: null, title, color_token: colorToken, scope })
                         }
+                        onRenameCategory={(catId, nextTitle) => onRenameInline("Category", catId, nextTitle)}
+                        onUpdateCategoryColor={async (cat, nextColorToken) => {
+                          await onUpsertCategory({
+                            id: cat.id,
+                            title: cat.title,
+                            color_token: nextColorToken,
+                            scope: cat.scope,
+                          });
+                        }}
                         onDeleteCategory={onDeleteCategory}
                       />
                     </div>
@@ -2260,6 +2458,15 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                         onCreateCategory={(title, colorToken, scope) =>
                           onUpsertCategory({ id: null, title, color_token: colorToken, scope })
                         }
+                        onRenameCategory={(catId, nextTitle) => onRenameInline("Category", catId, nextTitle)}
+                        onUpdateCategoryColor={async (cat, nextColorToken) => {
+                          await onUpsertCategory({
+                            id: cat.id,
+                            title: cat.title,
+                            color_token: nextColorToken,
+                            scope: cat.scope,
+                          });
+                        }}
                         onDeleteCategory={onDeleteCategory}
                       />
                     </div>

@@ -16,6 +16,7 @@ import {
   VaultBootstrapState,
 } from "./bindings";
 import { parseDecimalToCentsClient, unwrapCommand } from "./api/client";
+import { STRINGS } from "./strings";
 import { seedSampleData } from "./api/sampleData";
 import { DeleteLocalFilesModal } from "./components/DeleteLocalFilesModal";
 import { PrivacyVeil } from "./components/PrivacyVeil";
@@ -238,9 +239,7 @@ export const App: React.FC = () => {
     );
     setPayload(dash);
     setCycleOffset(0);
-    setNotice(
-      "Backup restored. Previous vault files were preserved inside the vault folder."
-    );
+    setNotice(STRINGS.backupRestoredNotice);
     setBootstrap((prev) => (prev ? { ...prev, initialized: true, unlocked: true } : prev));
   };
 

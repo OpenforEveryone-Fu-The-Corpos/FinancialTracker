@@ -8,7 +8,7 @@
 // in all copies and derivative works.
 // ============================================================================
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CategoryScope,
   CategoryView,
@@ -27,6 +27,7 @@ import {
 } from "../bindings";
 import {
   blockMinusKeyDown,
+  centsToEuInput,
   formatCalendarDateSlash,
   formatCentsClient,
   parseDecimalToCentsClient,
@@ -35,20 +36,31 @@ import {
   sanitizeLiveTextInput,
   todayCalendarDate,
 } from "../api/client";
+import { CategoryManagerButton } from "../components/CategoryManagerPopover";
 import { CategoryPicker } from "../components/CategoryPicker";
-import { CustomColorsEditor } from "../components/CustomColorsEditor";
+import { ContextMenuEntry, useContextMenu } from "../components/ContextMenu";
 import {
   AlertTriangleIcon,
   CheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   CopyIcon,
+  DragGripIcon,
+  EditIcon,
   PlusIcon,
+  RenameIcon,
   SparkleCheckIcon,
   TrashIcon,
 } from "../components/Icons";
 import { InlineEditableText } from "../components/InlineEditableText";
+import { DragItemMeta, usePointerDrag } from "../components/usePointerDrag";
 import { useI18n } from "../i18n";
+import {
+  billingDayLabel,
+  cadenceLabel,
+  paymentStatusLabel,
+  subscriptionStateLabel,
+} from "../i18n/labels";
 import { LayoutMode, useThemeAndLayout } from "../theme/themes";
 import { SettingsView } from "./SettingsView";
 
@@ -104,6 +116,45 @@ export interface SimpleSinglePageViewProps {
   onLoadGuardLog: Parameters<typeof SettingsView>[0]["onLoadGuardLog"];
 }
 
+// ---- Resizable split between the left (Salary / Subscriptions) and right column ----
+const SPLIT_STORAGE_KEY = "fit_simple_split_pct_v1";
+export const SIMPLE_SPLIT_DEFAULT_PCT = 36;
+const SPLIT_MIN_PCT = 22;
+const SPLIT_MAX_PCT = 70;
+const SPLIT_MIN_LEFT_PX = 260;
+const SPLIT_MIN_RIGHT_PX = 380;
+
+function loadSplitPct(): number {
+  try {
+    const raw = window.localStorage.getItem(SPLIT_STORAGE_KEY);
+    const parsed = raw === null ? Number.NaN : Number.parseFloat(raw);
+    if (Number.isFinite(parsed)) {
+      return Math.min(SPLIT_MAX_PCT, Math.max(SPLIT_MIN_PCT, parsed));
+    }
+  } catch {
+    // ignore
+  }
+  return SIMPLE_SPLIT_DEFAULT_PCT;
+}
+
+function saveSplitPct(pct: number): void {
+  try {
+    window.localStorage.setItem(SPLIT_STORAGE_KEY, pct.toFixed(2));
+  } catch {
+    // ignore
+  }
+}
+
+function clampSplitPct(pct: number, gridWidth: number): number {
+  const minPct = gridWidth > 0 ? Math.max(SPLIT_MIN_PCT, (SPLIT_MIN_LEFT_PX / gridWidth) * 100) : SPLIT_MIN_PCT;
+  const maxPct =
+    gridWidth > 0 ? Math.min(SPLIT_MAX_PCT, 100 - (SPLIT_MIN_RIGHT_PX / gridWidth) * 100) : SPLIT_MAX_PCT;
+  if (maxPct <= minPct) return Math.min(SPLIT_MAX_PCT, Math.max(SPLIT_MIN_PCT, pct));
+  return Math.min(maxPct, Math.max(minPct, pct));
+}
+
+type DropClass = "" | "drop-before" | "drop-after";
+
 export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
   payload,
   cycleOffset,
@@ -145,15 +196,17 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
   onOpenGuardLog,
   onLoadGuardLog,
 }) => {
-  const { t } = useI18n();
-  const { layout, setLayout, customColors } = useThemeAndLayout();
+  const { t, isRtl, formatDate, formatCycleRange } = useI18n();
+  const { layout, setLayout } = useThemeAndLayout();
+  const ctx = useContextMenu();
 
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "open" | "paid">("all");
   const [leftTab, setLeftTab] = useState<"subs" | "debts">("subs");
   const [settingsDrawerOpen, setSettingsDrawerOpen] = useState(false);
-  const [colorsDrawerOpen, setColorsDrawerOpen] = useState(false);
   const [copiedDebtId, setCopiedDebtId] = useState<string | null>(null);
+  const [renameTriggers, setRenameTriggers] = useState<Record<string, number>>({});
+  const [rowError, setRowError] = useState<string | null>(null);
 
   const {
     cycle_header,
@@ -174,6 +227,96 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
     () => categories.filter((c) => c.scope === "Subscriptions"),
     [categories]
   );
+
+  // ---------------- Resizable split ----------------
+  const gridRef = useRef<HTMLDivElement>(null);
+  const [splitPct, setSplitPct] = useState<number>(loadSplitPct);
+  const [splitDragging, setSplitDragging] = useState(false);
+  const splitPctRef = useRef(splitPct);
+  splitPctRef.current = splitPct;
+
+  const pctFromClientX = useCallback(
+    (clientX: number): number | null => {
+      const grid = gridRef.current;
+      if (!grid) return null;
+      const rect = grid.getBoundingClientRect();
+      if (rect.width <= 0) return null;
+      const offset = isRtl ? rect.right - clientX : clientX - rect.left;
+      return clampSplitPct((offset / rect.width) * 100, rect.width);
+    },
+    [isRtl]
+  );
+
+  const commitSplit = useCallback((pct: number) => {
+    const grid = gridRef.current;
+    const clamped = clampSplitPct(pct, grid?.getBoundingClientRect().width ?? 0);
+    setSplitPct(clamped);
+    saveSplitPct(clamped);
+  }, []);
+
+  const handleSplitPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setSplitDragging(true);
+  };
+
+  const handleSplitPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!splitDragging) return;
+    const next = pctFromClientX(e.clientX);
+    if (next !== null) setSplitPct(next);
+  };
+
+  const handleSplitPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!splitDragging) return;
+    setSplitDragging(false);
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+    saveSplitPct(splitPctRef.current);
+  };
+
+  const handleSplitKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const step = e.shiftKey ? 5 : 2;
+    const towardsStart = isRtl ? "ArrowRight" : "ArrowLeft";
+    const towardsEnd = isRtl ? "ArrowLeft" : "ArrowRight";
+    if (e.key === towardsStart) {
+      e.preventDefault();
+      commitSplit(splitPct - step);
+    } else if (e.key === towardsEnd) {
+      e.preventDefault();
+      commitSplit(splitPct + step);
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      commitSplit(SPLIT_MIN_PCT);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      commitSplit(SPLIT_MAX_PCT);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      commitSplit(SIMPLE_SPLIT_DEFAULT_PCT);
+    }
+  };
+
+  // Keep the split valid when the window shrinks.
+  useEffect(() => {
+    const grid = gridRef.current;
+    if (!grid) return;
+    const obs = new ResizeObserver(() => {
+      const width = grid.getBoundingClientRect().width;
+      setSplitPct((prev) => clampSplitPct(prev, width));
+    });
+    obs.observe(grid);
+    return () => obs.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const onReset = () => setSplitPct(SIMPLE_SPLIT_DEFAULT_PCT);
+    window.addEventListener("fit://local-storage-reset", onReset);
+    return () => window.removeEventListener("fit://local-storage-reset", onReset);
+  }, []);
 
   // Inline quick-add state for One-Time Expenses (Name | Kategorie | Preis)
   const [expTitle, setExpTitle] = useState("");
@@ -211,16 +354,15 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
   }, [leftTab, debts.length]);
 
   useEffect(() => {
-    if (!settingsDrawerOpen && !colorsDrawerOpen) return;
+    if (!settingsDrawerOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setSettingsDrawerOpen(false);
-        setColorsDrawerOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [settingsDrawerOpen, colorsDrawerOpen]);
+  }, [settingsDrawerOpen]);
 
   const currency = salary_schedule.currency_code;
   const fmt = (cents: number) => formatCentsClient(cents, currency, false);
@@ -257,11 +399,14 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
 
   const q = searchQuery.trim().toLowerCase();
 
-  const matchesStatus = (ps: "Open" | "Paid") => {
-    if (statusFilter === "open") return ps === "Open";
-    if (statusFilter === "paid") return ps === "Paid";
-    return true;
-  };
+  const matchesStatus = useCallback(
+    (ps: "Open" | "Paid") => {
+      if (statusFilter === "open") return ps === "Open";
+      if (statusFilter === "paid") return ps === "Paid";
+      return true;
+    },
+    [statusFilter]
+  );
 
   const filteredExpenses = useMemo(() => {
     return expenses.filter((e) => {
@@ -273,7 +418,7 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
         e.amount_formatted.toLowerCase().includes(q)
       );
     });
-  }, [expenses, q, statusFilter]);
+  }, [expenses, q, matchesStatus]);
 
   const filteredSubscriptions = useMemo(() => {
     return subscriptions.filter((s) => {
@@ -282,10 +427,10 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
       return (
         s.title.toLowerCase().includes(q) ||
         s.category_title.toLowerCase().includes(q) ||
-        s.cadence_label.toLowerCase().includes(q)
+        cadenceLabel(t, s.cadence).toLowerCase().includes(q)
       );
     });
-  }, [subscriptions, q, statusFilter]);
+  }, [subscriptions, q, matchesStatus, t]);
 
   const filteredDebts = useMemo(() => {
     return debts.filter((d) => {
@@ -296,7 +441,92 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
         d.category_title.toLowerCase().includes(q)
       );
     });
-  }, [debts, q, statusFilter]);
+  }, [debts, q, matchesStatus]);
+
+  // ---------------- Drag & drop sorting (LexoRank persisted by the backend) ----------------
+  const subDragMetas = useMemo<DragItemMeta[]>(
+    () =>
+      subscriptions.map((s) => ({
+        id: s.id,
+        label: s.title,
+        subtitle: s.charged_in_cycle ? s.cycle_charge_formatted : s.amount_formatted,
+        categoryId: null,
+        sortRank: s.sort_rank,
+      })),
+    [subscriptions]
+  );
+  const expDragMetas = useMemo<DragItemMeta[]>(
+    () =>
+      expenses.map((e) => ({
+        id: e.id,
+        label: e.title,
+        subtitle: e.amount_formatted,
+        categoryId: null,
+        sortRank: e.sort_rank,
+      })),
+    [expenses]
+  );
+  const debtDragMetas = useMemo<DragItemMeta[]>(
+    () =>
+      debts.map((d) => ({
+        id: d.id,
+        label: d.creditor_name,
+        subtitle: d.monthly_installment_formatted,
+        categoryId: null,
+        sortRank: d.sort_rank,
+      })),
+    [debts]
+  );
+
+  const subDrag = usePointerDrag({
+    items: subDragMetas,
+    itemAttr: "data-sub-drag-id",
+    dropContainerAttr: "",
+    onReorder: (id, _cat, prevRank, nextRank) =>
+      onMoveRank("Subscription", id, null, prevRank, nextRank),
+  });
+  const expDrag = usePointerDrag({
+    items: expDragMetas,
+    itemAttr: "data-exp-drag-id",
+    dropContainerAttr: "",
+    onReorder: (id, _cat, prevRank, nextRank) =>
+      onMoveRank("SingleExpense", id, null, prevRank, nextRank),
+  });
+  const debtDrag = usePointerDrag({
+    items: debtDragMetas,
+    itemAttr: "data-debt-drag-id",
+    dropContainerAttr: "",
+    onReorder: (id, _cat, prevRank, nextRank) => onMoveRank("Debt", id, null, prevRank, nextRank),
+  });
+
+  const orderedSubscriptions = useMemo(
+    () => subDrag.applyPreviewOrder(filteredSubscriptions),
+    [subDrag, filteredSubscriptions]
+  );
+  const orderedExpenses = useMemo(
+    () => expDrag.applyPreviewOrder(filteredExpenses),
+    [expDrag, filteredExpenses]
+  );
+  const orderedDebts = useMemo(
+    () => debtDrag.applyPreviewOrder(filteredDebts),
+    [debtDrag, filteredDebts]
+  );
+
+  const dropClassFor = (drag: ReturnType<typeof usePointerDrag>, id: string): DropClass => {
+    if (drag.dropTarget?.targetId !== id) return "";
+    return drag.dropTarget.position === "before" ? "drop-before" : "drop-after";
+  };
+
+  const handleRowKeyDown = (
+    e: React.KeyboardEvent,
+    drag: ReturnType<typeof usePointerDrag>,
+    meta: DragItemMeta
+  ) => {
+    if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+      e.preventDefault();
+      drag.handleKeyboardReorder(meta, e.key === "ArrowUp" ? "up" : "down", false);
+    }
+  };
 
   const dueSubCount = useMemo(
     () =>
@@ -319,6 +549,7 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
     [subscriptions]
   );
 
+  // ---------------- Category helpers wired into every picker ----------------
   const handleUpdateCategoryColor = async (cat: CategoryView, nextColorToken: string) => {
     await onUpsertCategory({
       id: cat.id,
@@ -327,7 +558,19 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
       scope: cat.scope,
     });
   };
+  const handleRenameCategory = (categoryId: string, nextTitle: string) =>
+    onRenameInline("Category", categoryId, nextTitle);
+  const handleCreateCategory = (title: string, colorToken: string, scope: CategoryScope) =>
+    onUpsertCategory({ id: null, title, color_token: colorToken, scope });
 
+  const categoryPickerActions = {
+    onCreateCategory: handleCreateCategory,
+    onUpdateCategoryColor: handleUpdateCategoryColor,
+    onRenameCategory: handleRenameCategory,
+    onDeleteCategory,
+  };
+
+  // ---------------- Quick add ----------------
   const handleQuickAddExpense = async (e: React.FormEvent) => {
     e.preventDefault();
     setExpError(null);
@@ -358,7 +601,7 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
       setExpAmount("");
       expTitleRef.current?.focus();
     } catch (err) {
-      setExpError(err instanceof Error ? err.message : "Unable to add expense.");
+      setExpError(err instanceof Error ? err.message : t.addExpenseFailed);
     } finally {
       setExpSaving(false);
     }
@@ -395,7 +638,7 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
       setSubAmount("");
       subTitleRef.current?.focus();
     } catch (err) {
-      setSubError(err instanceof Error ? err.message : "Unable to add subscription.");
+      setSubError(err instanceof Error ? err.message : t.addSubscriptionFailed);
     } finally {
       setSubSaving(false);
     }
@@ -413,14 +656,148 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
     setLayout(next);
   };
 
-  const customColorCount = Object.keys(customColors).length;
+  const bumpRename = (key: string) =>
+    setRenameTriggers((prev) => ({ ...prev, [key]: (prev[key] ?? 0) + 1 }));
+
+  const runRowAction = async (fn: () => Promise<unknown> | unknown) => {
+    setRowError(null);
+    try {
+      await fn();
+    } catch (err) {
+      setRowError(sanitizeDashFree(err instanceof Error ? err.message : t.actionFailed));
+    }
+  };
+
+  // ---------------- Right-click menus ----------------
+  const subscriptionMenu = (sub: SubscriptionView_Serialize): ContextMenuEntry[] => {
+    const canToggle = sub.active && sub.charged_in_cycle;
+    const isPaid = sub.payment_status === "Paid";
+    const entries: ContextMenuEntry[] = [
+      { id: "head", header: sub.title },
+      { id: "rename", label: t.contextRename, icon: <RenameIcon />, onSelect: () => bumpRename(`sub:${sub.id}`) },
+      { id: "edit", label: t.editItem, icon: <EditIcon />, onSelect: () => onEditSubscription(sub) },
+    ];
+    if (canToggle) {
+      entries.push({
+        id: "toggle",
+        label: isPaid ? t.markAsOpen : t.markAsPaid,
+        icon: <CheckIcon size={12} />,
+        onSelect: () =>
+          runRowAction(() => onTogglePaid("Subscription", sub.id, cycle_header.cycle_index)),
+      });
+    }
+    entries.push({
+      id: "pause",
+      label: sub.active ? t.pauseSubscriptionHint : t.resumeSubscriptionHint,
+      onSelect: () =>
+        runRowAction(() =>
+          onUpsertSubscription({
+            id: sub.id,
+            title: sub.title,
+            amount_raw: centsToEuInput(sub.amount_cents),
+            cadence: sub.cadence,
+            billing_day: sub.billing_day,
+            billing_month: sub.cadence === "Yearly" ? sub.billing_month ?? 0 : 0,
+            category_id: sub.category_id,
+            active: !sub.active,
+          })
+        ),
+    });
+    entries.push({ id: "sep", separator: true });
+    entries.push({
+      id: "delete",
+      label: t.deleteItem,
+      icon: <TrashIcon size={12} />,
+      danger: true,
+      onSelect: () => runRowAction(() => onDeleteSubscription(sub.id)),
+    });
+    return entries;
+  };
+
+  const expenseMenu = (exp: SingleExpenseView): ContextMenuEntry[] => [
+    { id: "head", header: exp.title },
+    { id: "rename", label: t.contextRename, icon: <RenameIcon />, onSelect: () => bumpRename(`exp:${exp.id}`) },
+    { id: "edit", label: t.editItem, icon: <EditIcon />, onSelect: () => onEditExpense(exp) },
+    {
+      id: "toggle",
+      label: exp.payment_status === "Paid" ? t.markAsOpen : t.markAsPaid,
+      icon: <CheckIcon size={12} />,
+      onSelect: () => runRowAction(() => onTogglePaid("SingleExpense", exp.id, exp.cycle_index)),
+    },
+    { id: "sep", separator: true },
+    {
+      id: "delete",
+      label: t.deleteItem,
+      icon: <TrashIcon size={12} />,
+      danger: true,
+      onSelect: () => runRowAction(() => onDeleteExpense(exp.id)),
+    },
+  ];
+
+  const debtMenu = (debt: DebtObligationView_Serialize): ContextMenuEntry[] => {
+    const entries: ContextMenuEntry[] = [
+      { id: "head", header: debt.creditor_name },
+      { id: "rename", label: t.contextRename, icon: <RenameIcon />, onSelect: () => bumpRename(`debt:${debt.id}`) },
+      { id: "edit", label: t.editItem, icon: <EditIcon />, onSelect: () => onEditDebt(debt) },
+      {
+        id: "toggle",
+        label: debt.payment_status === "Paid" ? t.markAsOpen : t.markAsPaid,
+        icon: <CheckIcon size={12} />,
+        onSelect: () => runRowAction(() => onTogglePaid("Debt", debt.id, cycle_header.cycle_index)),
+      },
+    ];
+    if (debt.has_iban) {
+      entries.push({
+        id: "iban",
+        label: t.copyIban,
+        icon: <CopyIcon size={12} />,
+        onSelect: () => runRowAction(() => handleCopyIbanClick(debt.id)),
+      });
+    }
+    entries.push({ id: "sep", separator: true });
+    entries.push({
+      id: "delete",
+      label: t.deleteItem,
+      icon: <TrashIcon size={12} />,
+      danger: true,
+      onSelect: () => runRowAction(() => onDeleteDebt(debt.id)),
+    });
+    return entries;
+  };
+
   const canAddExpense =
     sanitizeDashFree(expTitle).length > 0 && parseDecimalToCentsClient(expAmount.trim(), false) !== null;
   const canAddSub =
     sanitizeDashFree(subTitle).length > 0 && parseDecimalToCentsClient(subAmount.trim(), false) !== null;
 
+  const renderDragHandle = (
+    drag: ReturnType<typeof usePointerDrag>,
+    meta: DragItemMeta
+  ) => (
+    <button
+      type="button"
+      className="drag-handle simple-drag-handle"
+      onPointerDown={(e) => drag.startDrag(meta, e)}
+      title={t.dragToReorder}
+      aria-label={t.dragToReorder}
+    >
+      <DragGripIcon size={12} />
+    </button>
+  );
+
+  const activeDrag = subDrag.dragging ?? expDrag.dragging ?? debtDrag.dragging;
+  const activePointer = subDrag.dragging
+    ? subDrag.pointer
+    : expDrag.dragging
+    ? expDrag.pointer
+    : debtDrag.pointer;
+
+  const gridStyle: React.CSSProperties = {
+    gridTemplateColumns: `minmax(0, ${splitPct}%) 9px minmax(0, 1fr)`,
+  };
+
   return (
-    <div className="simple-shell simple-1win-shell">
+    <div className={`simple-shell simple-1win-shell ${splitDragging ? "is-resizing" : ""}`}>
       {/* Slim Utility Bar */}
       <header className="simple-topbar simple-1win-topbar">
         <div className="simple-1win-topbar-inner">
@@ -435,7 +812,9 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
               >
                 <ChevronLeftIcon />
               </button>
-              <span className="cycle-switcher-label tabular-nums">{cycle_header.short_range}</span>
+              <span className="cycle-switcher-label tabular-nums">
+                {formatCycleRange(cycle_header.start_date, cycle_header.end_date)}
+              </span>
               <button
                 type="button"
                 className="cycle-switcher-btn"
@@ -455,31 +834,23 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
           </div>
 
           <div className="simple-topbar-right">
-            <button
-              type="button"
-              className={`btn btn-sm simple-colors-btn ${colorsDrawerOpen ? "active" : ""}`}
-              onClick={() => {
-                setSettingsDrawerOpen(false);
-                setColorsDrawerOpen((prev) => !prev);
-              }}
-              title={t.individualColorsTitle}
-              aria-label={t.customizeColorsButton}
-            >
-              <PaletteIconSvg />
-              <span>{t.customizeColorsButton}</span>
-              {customColorCount > 0 && (
-                <span className="simple-colors-dot" aria-hidden="true" />
-              )}
-            </button>
+            <CategoryManagerButton
+              categories={categories}
+              showDebts={debts.length > 0 || payload.debt_module.enabled}
+              onCreateCategory={handleCreateCategory}
+              onRenameCategory={handleRenameCategory}
+              onUpdateCategoryColor={handleUpdateCategoryColor}
+              onDeleteCategory={onDeleteCategory}
+            />
 
             <div className="layout-toggle-segmented" role="group" aria-label={t.layoutLabel}>
               <button
                 type="button"
-                className={`layout-toggle-btn ${layout === "microsoft" ? "active" : ""}`}
-                onClick={() => switchLayout("microsoft")}
-                title={t.layoutMicrosoftDesc}
+                className={`layout-toggle-btn ${layout === "default" ? "active" : ""}`}
+                onClick={() => switchLayout("default")}
+                title={t.layoutDefaultDesc}
               >
-                {t.layoutMicrosoft}
+                {t.layoutDefault}
               </button>
               <button
                 type="button"
@@ -495,7 +866,6 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
               type="button"
               className="btn btn-sm simple-settings-btn"
               onClick={() => {
-                setColorsDrawerOpen(false);
                 setSettingsDrawerOpen(true);
               }}
               title={t.settingsButton}
@@ -513,8 +883,7 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <AlertTriangleIcon size={15} className="text-amber" />
             <span>
-              {guard_notice.banner_message ||
-                `${t.guardNoticeBannerPrefix}${guard_notice.latest_process_name}${t.guardNoticeBannerSuffix}`}
+              {`${t.guardNoticeBannerPrefix}${guard_notice.latest_process_name}${t.guardNoticeBannerSuffix}`}
             </span>
           </div>
           <div className="guard-banner-actions">
@@ -528,9 +897,18 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
         </div>
       )}
 
-      {/* 1-Window Framed 2×2 Layout matching the sketch */}
+      {rowError && (
+        <div className="error-banner simple-1win-guard" role="status">
+          <span>{rowError}</span>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setRowError(null)}>
+            {t.dismiss}
+          </button>
+        </div>
+      )}
+
+      {/* 1-Window Framed 2×2 Layout with a draggable middle bar */}
       <main className="simple-1win-stage">
-        <div className="simple-window-grid">
+        <div ref={gridRef} className="simple-window-grid has-split" style={gridStyle}>
           {/* TOP-LEFT CELL: Gehalt */}
           <section className="simple-cell simple-cell-salary" aria-label={t.simpleSalaryHeading}>
             <button
@@ -542,7 +920,7 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
               <div className="simple-salary-head-row">
                 <span className="simple-salary-heading">{t.simpleSalaryHeading}</span>
                 <span className="simple-salary-edit-hint">
-                  {t.billingDayPrefix} {salary_schedule.payday_day}
+                  {t.paydayShortPrefix} {salary_schedule.payday_day}
                 </span>
               </div>
               <div className="simple-salary-amount tabular-nums selectable-text">
@@ -555,6 +933,31 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
               )}
             </button>
           </section>
+
+          {/* Draggable middle bar between left and right column */}
+          <div
+            className={`simple-split-divider ${splitDragging ? "is-dragging" : ""}`}
+            role="separator"
+            aria-orientation="vertical"
+            aria-label={t.splitResizeHint}
+            aria-valuemin={SPLIT_MIN_PCT}
+            aria-valuemax={SPLIT_MAX_PCT}
+            aria-valuenow={Math.round(splitPct)}
+            tabIndex={0}
+            title={t.splitResizeHint}
+            onPointerDown={handleSplitPointerDown}
+            onPointerMove={handleSplitPointerMove}
+            onPointerUp={handleSplitPointerUp}
+            onPointerCancel={handleSplitPointerUp}
+            onDoubleClick={() => commitSplit(SIMPLE_SPLIT_DEFAULT_PCT)}
+            onKeyDown={handleSplitKeyDown}
+          >
+            <span className="simple-split-grip" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </span>
+          </div>
 
           {/* TOP-RIGHT CELL: Bezahlt | Offen | Frei */}
           <section className="simple-cell simple-cell-summary" aria-label={t.heroAvailableLabel}>
@@ -597,9 +1000,11 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
                   rollover_strip.available_is_negative ? "is-negative" : ""
                 } ${statusFilter === "all" ? "is-active" : ""}`}
                 onClick={() => setStatusFilter("all")}
-                title={t.allFilter}
+                title={rollover_strip.available_is_negative ? t.overdraftLabel : t.allFilter}
               >
-                <span className="simple-pof-label">{t.heroLegendFree}</span>
+                <span className="simple-pof-label">
+                  {rollover_strip.available_is_negative ? t.overdraftLabel : t.heroLegendFree}
+                </span>
                 <span className="simple-pof-value tabular-nums selectable-text">
                   {rollover_strip.available_for_next_cycle_formatted}
                 </span>
@@ -678,11 +1083,7 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
                     categories={categories}
                     selectedId={subCategoryId || (subCategories[0]?.id ?? "")}
                     onSelect={setSubCategoryId}
-                    onCreateCategory={(title, colorToken, scope) =>
-                      onUpsertCategory({ id: null, title, color_token: colorToken, scope })
-                    }
-                    onUpdateCategoryColor={handleUpdateCategoryColor}
-                    onDeleteCategory={onDeleteCategory}
+                    {...categoryPickerActions}
                   />
                   <div className="simple-inline-price-wrap">
                     <input
@@ -718,20 +1119,35 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
             {/* Independently Scrollable Abos / Debts List */}
             <div className="simple-pane-scroll">
               {leftTab === "subs" ? (
-                filteredSubscriptions.length === 0 ? (
+                orderedSubscriptions.length === 0 ? (
                   <div className="simple-empty-row">{t.noSubscriptions}</div>
                 ) : (
                   <div className="simple-compact-list">
-                    {filteredSubscriptions.map((sub) => {
+                    {orderedSubscriptions.map((sub) => {
                       const isPaid = sub.payment_status === "Paid";
                       const canToggle = sub.active && sub.charged_in_cycle;
+                      const meta: DragItemMeta = {
+                        id: sub.id,
+                        label: sub.title,
+                        subtitle: sub.charged_in_cycle ? sub.cycle_charge_formatted : sub.amount_formatted,
+                        categoryId: null,
+                        sortRank: sub.sort_rank,
+                      };
+                      const statusText = paymentStatusLabel(t, sub.payment_status);
                       return (
                         <div
                           key={sub.id}
+                          data-sub-drag-id={sub.id}
                           className={`simple-sub-row ${isPaid ? "is-paid" : ""} ${
                             !sub.active ? "is-paused" : ""
-                          }`}
+                          } ${subDrag.dragging?.id === sub.id ? "is-dragging" : ""} ${dropClassFor(
+                            subDrag,
+                            sub.id
+                          )}`}
+                          onContextMenu={(e) => ctx.openAt(e, subscriptionMenu(sub))}
+                          onKeyDown={(e) => handleRowKeyDown(e, subDrag, meta)}
                         >
+                          {renderDragHandle(subDrag, meta)}
                           {canToggle ? (
                             <button
                               type="button"
@@ -739,14 +1155,16 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
                               onClick={() =>
                                 onTogglePaid("Subscription", sub.id, cycle_header.cycle_index)
                               }
-                              title={sub.status_label}
-                              aria-label={`${sub.title}: ${sub.status_label}`}
+                              title={statusText}
+                              aria-label={`${sub.title}: ${statusText}`}
                             >
                               {isPaid && <CheckIcon size={11} />}
                             </button>
                           ) : (
                             <span className="status-badge" style={{ fontSize: 10 }}>
-                              {!sub.active ? sub.state_label : sub.cadence_label}
+                              {!sub.active
+                                ? subscriptionStateLabel(t, sub.active)
+                                : cadenceLabel(t, sub.cadence)}
                             </span>
                           )}
 
@@ -755,6 +1173,7 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
                               <div className="simple-row-title">
                                 <InlineEditableText
                                   value={sub.title}
+                                  editingTrigger={renameTriggers[`sub:${sub.id}`] ?? 0}
                                   onCommit={(nextTitle) =>
                                     onRenameInline("Subscription", sub.id, nextTitle)
                                   }
@@ -775,14 +1194,11 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
                                 onSelect={(nextCatId) =>
                                   onMoveRank("Subscription", sub.id, nextCatId, null, null)
                                 }
-                                onCreateCategory={(title, colorToken, scope) =>
-                                  onUpsertCategory({ id: null, title, color_token: colorToken, scope })
-                                }
-                                onUpdateCategoryColor={handleUpdateCategoryColor}
-                                onDeleteCategory={onDeleteCategory}
+                                {...categoryPickerActions}
                               />
                               <span className="simple-row-sub tabular-nums">
-                                {sub.billing_day_label}
+                                {billingDayLabel(t, sub.billing_day)}
+                                {sub.cadence === "Yearly" ? ` · ${cadenceLabel(t, sub.cadence)}` : ""}
                               </span>
                               <div className="simple-row-actions row-hover-actions">
                                 <button
@@ -797,7 +1213,7 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
                                   type="button"
                                   className="icon-btn"
                                   style={{ width: 22, height: 22 }}
-                                  onClick={() => onDeleteSubscription(sub.id)}
+                                  onClick={() => runRowAction(() => onDeleteSubscription(sub.id))}
                                   title={t.deleteItem}
                                   aria-label={t.deleteItem}
                                 >
@@ -811,25 +1227,40 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
                     })}
                   </div>
                 )
-              ) : filteredDebts.length === 0 ? (
+              ) : orderedDebts.length === 0 ? (
                 <div className="simple-empty-row">{t.noDebts}</div>
               ) : (
                 <div className="simple-compact-list">
-                  {filteredDebts.map((debt) => {
+                  {orderedDebts.map((debt) => {
                     const isPaid = debt.payment_status === "Paid";
+                    const statusText = paymentStatusLabel(t, debt.payment_status);
+                    const meta: DragItemMeta = {
+                      id: debt.id,
+                      label: debt.creditor_name,
+                      subtitle: debt.monthly_installment_formatted,
+                      categoryId: null,
+                      sortRank: debt.sort_rank,
+                    };
                     return (
                       <div
                         key={debt.id}
+                        data-debt-drag-id={debt.id}
                         className={`simple-sub-row ${isPaid ? "is-paid" : ""} ${
                           !debt.active ? "is-paused" : ""
-                        }`}
+                        } ${debtDrag.dragging?.id === debt.id ? "is-dragging" : ""} ${dropClassFor(
+                          debtDrag,
+                          debt.id
+                        )}`}
+                        onContextMenu={(e) => ctx.openAt(e, debtMenu(debt))}
+                        onKeyDown={(e) => handleRowKeyDown(e, debtDrag, meta)}
                       >
+                        {renderDragHandle(debtDrag, meta)}
                         <button
                           type="button"
                           className={`simple-check-btn ${isPaid ? "checked" : ""}`}
                           onClick={() => onTogglePaid("Debt", debt.id, cycle_header.cycle_index)}
-                          title={debt.status_label}
-                          aria-label={`${debt.creditor_name}: ${debt.status_label}`}
+                          title={statusText}
+                          aria-label={`${debt.creditor_name}: ${statusText}`}
                         >
                           {isPaid && <CheckIcon size={11} />}
                         </button>
@@ -838,6 +1269,7 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
                             <div className="simple-row-title">
                               <InlineEditableText
                                 value={debt.creditor_name}
+                                editingTrigger={renameTriggers[`debt:${debt.id}`] ?? 0}
                                 onCommit={(nextTitle) =>
                                   onRenameInline("Debt", debt.id, nextTitle)
                                 }
@@ -859,7 +1291,7 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
                                   className="icon-btn"
                                   style={{ width: 22, height: 22 }}
                                   onClick={() => handleCopyIbanClick(debt.id)}
-                                  title={debt.iban_masked || "IBAN"}
+                                  title={debt.iban_masked || t.copyIban}
                                 >
                                   {copiedDebtId === debt.id ? (
                                     <CheckIcon size={11} />
@@ -880,7 +1312,7 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
                                 type="button"
                                 className="icon-btn"
                                 style={{ width: 22, height: 22 }}
-                                onClick={() => onDeleteDebt(debt.id)}
+                                onClick={() => runRowAction(() => onDeleteDebt(debt.id))}
                                 title={t.deleteItem}
                                 aria-label={t.deleteItem}
                               >
@@ -906,7 +1338,7 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
                   className={`simple-left-tab-btn ${leftTab === "subs" ? "active" : ""}`}
                   onClick={() => setLeftTab("subs")}
                 >
-                  {t.simpleSubsHeading} ({subscriptions.length})
+                  {t.simpleSubsHeading} · {subscriptions.length}
                 </button>
                 <button
                   type="button"
@@ -915,7 +1347,7 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
                   className={`simple-left-tab-btn ${leftTab === "debts" ? "active" : ""}`}
                   onClick={() => setLeftTab("debts")}
                 >
-                  {t.debtsButton} ({debts.length})
+                  {t.debtsButton} · {debts.length}
                 </button>
               </div>
             )}
@@ -986,8 +1418,8 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
                 type="button"
                 className={`simple-check-btn ${expStatus === "Paid" ? "checked" : ""}`}
                 onClick={() => setExpStatus((s) => (s === "Paid" ? "Open" : "Paid"))}
-                title={expStatus === "Paid" ? t.paidStatus : t.openStatus}
-                aria-label={expStatus === "Paid" ? t.paidStatus : t.openStatus}
+                title={paymentStatusLabel(t, expStatus)}
+                aria-label={paymentStatusLabel(t, expStatus)}
               >
                 {expStatus === "Paid" && <CheckIcon size={11} />}
               </button>
@@ -1014,11 +1446,7 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
                   categories={categories}
                   selectedId={expCategoryId || (expenseCategories[0]?.id ?? "")}
                   onSelect={setExpCategoryId}
-                  onCreateCategory={(title, colorToken, scope) =>
-                    onUpsertCategory({ id: null, title, color_token: colorToken, scope })
-                  }
-                  onUpdateCategoryColor={handleUpdateCategoryColor}
-                  onDeleteCategory={onDeleteCategory}
+                  {...categoryPickerActions}
                 />
               </div>
 
@@ -1058,40 +1486,57 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
 
             {/* Independently Scrollable One-Time Expenses List */}
             <div className="simple-pane-scroll">
-              {filteredExpenses.length === 0 ? (
+              {orderedExpenses.length === 0 ? (
                 <div className="simple-empty-row">
                   {expenses.length === 0 ? t.emptyCycleTitle : t.noMatchingExpenses}
                 </div>
               ) : (
                 <div className="simple-expense-rows">
-                  {filteredExpenses.map((exp) => {
+                  {orderedExpenses.map((exp) => {
                     const isPaid = exp.payment_status === "Paid";
+                    const statusText = paymentStatusLabel(t, exp.payment_status);
+                    const meta: DragItemMeta = {
+                      id: exp.id,
+                      label: exp.title,
+                      subtitle: exp.amount_formatted,
+                      categoryId: null,
+                      sortRank: exp.sort_rank,
+                    };
                     return (
                       <div
                         key={exp.id}
-                        className={`simple-expense-row ${isPaid ? "is-paid" : ""}`}
+                        data-exp-drag-id={exp.id}
+                        className={`simple-expense-row ${isPaid ? "is-paid" : ""} ${
+                          expDrag.dragging?.id === exp.id ? "is-dragging" : ""
+                        } ${dropClassFor(expDrag, exp.id)}`}
+                        onContextMenu={(e) => ctx.openAt(e, expenseMenu(exp))}
+                        onKeyDown={(e) => handleRowKeyDown(e, expDrag, meta)}
                       >
-                        <button
-                          type="button"
-                          className={`simple-check-btn ${isPaid ? "checked" : ""}`}
-                          onClick={() => onTogglePaid("SingleExpense", exp.id, exp.cycle_index)}
-                          title={exp.status_label}
-                          aria-label={`${exp.title}: ${exp.status_label}`}
-                        >
-                          {isPaid && <CheckIcon size={11} />}
-                        </button>
+                        <div className="simple-expense-check-cell">
+                          {renderDragHandle(expDrag, meta)}
+                          <button
+                            type="button"
+                            className={`simple-check-btn ${isPaid ? "checked" : ""}`}
+                            onClick={() => onTogglePaid("SingleExpense", exp.id, exp.cycle_index)}
+                            title={statusText}
+                            aria-label={`${exp.title}: ${statusText}`}
+                          >
+                            {isPaid && <CheckIcon size={11} />}
+                          </button>
+                        </div>
 
                         <div className="simple-expense-name-cell">
                           <div className="simple-row-title">
                             <InlineEditableText
                               value={exp.title}
+                              editingTrigger={renameTriggers[`exp:${exp.id}`] ?? 0}
                               onCommit={(nextTitle) =>
                                 onRenameInline("SingleExpense", exp.id, nextTitle)
                               }
                             />
                           </div>
                           <span className="simple-row-sub tabular-nums">
-                            {exp.occurred_on_human}
+                            {formatDate(exp.occurred_date)}
                           </span>
                         </div>
 
@@ -1104,11 +1549,7 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
                             onSelect={(nextCatId) =>
                               onMoveRank("SingleExpense", exp.id, nextCatId, null, null)
                             }
-                            onCreateCategory={(title, colorToken, scope) =>
-                              onUpsertCategory({ id: null, title, color_token: colorToken, scope })
-                            }
-                            onUpdateCategoryColor={handleUpdateCategoryColor}
-                            onDeleteCategory={onDeleteCategory}
+                            {...categoryPickerActions}
                           />
                         </div>
 
@@ -1124,12 +1565,12 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
                             title={t.editItem}
                             aria-label={t.editItem}
                           >
-                            <EditIconSvg />
+                            <EditIcon size={12} />
                           </button>
                           <button
                             type="button"
                             className="icon-btn"
-                            onClick={() => onDeleteExpense(exp.id)}
+                            onClick={() => runRowAction(() => onDeleteExpense(exp.id))}
                             title={t.deleteItem}
                             aria-label={t.deleteItem}
                           >
@@ -1146,37 +1587,14 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
         </div>
       </main>
 
-      {/* Live Individual Color Customizer Side Panel (non-blocking visual preview) */}
-      {colorsDrawerOpen && (
-        <div
-          className="simple-color-drawer-backdrop"
-          onClick={() => setColorsDrawerOpen(false)}
-          role="dialog"
-          aria-modal="false"
-          aria-label={t.individualColorsTitle}
-        >
-          <aside className="simple-color-drawer" onClick={(e) => e.stopPropagation()}>
-            <div className="simple-drawer-header">
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <PaletteIconSvg />
-                <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>
-                  {t.individualColorsTitle}
-                </h2>
-              </div>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => setColorsDrawerOpen(false)}
-              >
-                {t.close}
-              </button>
-            </div>
-            <div className="simple-color-drawer-body">
-              <CustomColorsEditor compact />
-            </div>
-          </aside>
+      {activeDrag && (
+        <div className="drag-ghost" style={{ left: activePointer.x + 14, top: activePointer.y + 10 }}>
+          <span style={{ fontWeight: 600 }}>{activeDrag.label}</span>
+          {activeDrag.subtitle && <span className="tabular-nums">{activeDrag.subtitle}</span>}
         </div>
       )}
+
+      {ctx.menu}
 
       {/* Slide-Over Settings Drawer */}
       {settingsDrawerOpen && (
@@ -1190,7 +1608,9 @@ export const SimpleSinglePageView: React.FC<SimpleSinglePageViewProps> = ({
           <div className="simple-settings-drawer" onClick={(e) => e.stopPropagation()}>
             <div className="simple-drawer-header">
               <div>
-                <div className="page-caption">{payload.settings.mode_label}</div>
+                <div className="page-caption">
+                  {payload.settings.portable_mode ? t.portableModeLabel : t.standardModeLabel}
+                </div>
                 <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>{t.localVaultTitle}</h2>
               </div>
               <button
@@ -1240,31 +1660,5 @@ const SettingsIconSvg: React.FC = () => (
       strokeLinecap="round"
     />
     <circle cx="8" cy="8" r="4.4" stroke="currentColor" strokeWidth="1.4" />
-  </svg>
-);
-
-const PaletteIconSvg: React.FC = () => (
-  <svg width={14} height={14} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <path
-      d="M8 1.8a6.2 6.2 0 1 0 0 12.4h.9a1.5 1.5 0 0 0 1.2-2.4 1.3 1.3 0 0 1 1-2.1h1.5A1.6 1.6 0 0 0 14.2 8 6.2 6.2 0 0 0 8 1.8Z"
-      stroke="currentColor"
-      strokeWidth="1.35"
-      strokeLinejoin="round"
-    />
-    <circle cx="5.2" cy="6.2" r="0.9" fill="currentColor" />
-    <circle cx="8" cy="4.8" r="0.9" fill="currentColor" />
-    <circle cx="10.8" cy="6.4" r="0.9" fill="currentColor" />
-    <circle cx="5.5" cy="9.4" r="0.9" fill="currentColor" />
-  </svg>
-);
-
-const EditIconSvg: React.FC = () => (
-  <svg width={12} height={12} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <path
-      d="M11.3 2.5 13.5 4.7 5.2 13H3v-2.2l8.3-8.3Z"
-      stroke="currentColor"
-      strokeWidth="1.35"
-      strokeLinejoin="round"
-    />
   </svg>
 );

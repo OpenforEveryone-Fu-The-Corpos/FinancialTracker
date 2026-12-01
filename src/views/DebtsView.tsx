@@ -34,13 +34,16 @@ import {
   unwrapCommand,
 } from "../api/client";
 import { CategoryPicker, ColorPaletteSelector } from "../components/CategoryPicker";
+import { ContextMenuEntry, useContextMenu } from "../components/ContextMenu";
 import {
   CheckIcon,
   CopyIcon,
   DragGripIcon,
+  EditIcon,
   EyeIcon,
   EyeOffIcon,
   PlusIcon,
+  RenameIcon,
   TrashIcon,
 } from "../components/Icons";
 import { InlineEditableText } from "../components/InlineEditableText";
@@ -88,6 +91,8 @@ export const DebtsView: React.FC<DebtsViewProps> = ({
   onCopyIban,
 }) => {
   const { t } = useI18n();
+  const ctx = useContextMenu();
+  const [renameTriggers, setRenameTriggers] = useState<Record<string, number>>({});
   const { debts, categories, cycle_header, salary_schedule } = payload;
 
   const debtCategories = useMemo(
@@ -328,6 +333,7 @@ export const DebtsView: React.FC<DebtsViewProps> = ({
 
   return (
     <div>
+      {ctx.menu}
       {errorMsg && <div className="error-banner">{errorMsg}</div>}
 
       {/* Debt Category Management Bar (Create, Recolor with 32+ colors, Rename, Reorder & Delete) */}
@@ -553,6 +559,15 @@ export const DebtsView: React.FC<DebtsViewProps> = ({
               onCreateCategory={(title, colorToken, scope) =>
                 onUpsertCategory({ id: null, title, color_token: colorToken, scope })
               }
+              onRenameCategory={(catId, nextTitle) => onRenameInline("Category", catId, nextTitle)}
+              onUpdateCategoryColor={async (cat, nextColorToken) => {
+                await onUpsertCategory({
+                  id: cat.id,
+                  title: cat.title,
+                  color_token: nextColorToken,
+                  scope: cat.scope,
+                });
+              }}
               onDeleteCategory={onDeleteCategory}
             />
           </div>
@@ -677,6 +692,39 @@ export const DebtsView: React.FC<DebtsViewProps> = ({
                   gap: 10,
                   background: "var(--bg-surface)",
                 }}
+                onContextMenu={(e) => {
+                  const entries: ContextMenuEntry[] = [
+                    { id: "hdr", header: debt.creditor_name },
+                    {
+                      id: "rename",
+                      label: t.contextRename,
+                      icon: <RenameIcon size={13} />,
+                      onSelect: () =>
+                        setRenameTriggers((prev) => ({ ...prev, [debt.id]: (prev[debt.id] ?? 0) + 1 })),
+                    },
+                    {
+                      id: "edit",
+                      label: t.editItem,
+                      icon: <EditIcon size={13} />,
+                      onSelect: () => startEdit(debt),
+                    },
+                    {
+                      id: "toggle",
+                      label: isPaid ? t.markAsOpen : t.markAsPaid,
+                      icon: <CheckIcon size={13} />,
+                      onSelect: () => onTogglePaid("Debt", debt.id, cycle_header.cycle_index),
+                    },
+                    { id: "sep", separator: true },
+                    {
+                      id: "delete",
+                      label: t.deleteItem,
+                      icon: <TrashIcon size={13} />,
+                      danger: true,
+                      onSelect: () => onDeleteDebt(debt.id),
+                    },
+                  ];
+                  ctx.openAt(e, entries);
+                }}
                 onKeyDown={(e) => {
                   if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
                     e.preventDefault();
@@ -710,6 +758,7 @@ export const DebtsView: React.FC<DebtsViewProps> = ({
                       <strong style={{ fontSize: 14 }}>
                         <InlineEditableText
                           value={debt.creditor_name}
+                          editingTrigger={renameTriggers[debt.id]}
                           onCommit={(nextName) => onRenameInline("Debt", debt.id, nextName)}
                         />
                       </strong>
@@ -726,6 +775,17 @@ export const DebtsView: React.FC<DebtsViewProps> = ({
                         onCreateCategory={(title, colorToken, scope) =>
                           onUpsertCategory({ id: null, title, color_token: colorToken, scope })
                         }
+                        onRenameCategory={(catId, nextTitle) =>
+                          onRenameInline("Category", catId, nextTitle)
+                        }
+                        onUpdateCategoryColor={async (cat, nextColorToken) => {
+                          await onUpsertCategory({
+                            id: cat.id,
+                            title: cat.title,
+                            color_token: nextColorToken,
+                            scope: cat.scope,
+                          });
+                        }}
                         onDeleteCategory={onDeleteCategory}
                       />
                     </div>
@@ -770,7 +830,7 @@ export const DebtsView: React.FC<DebtsViewProps> = ({
                           e
                         )
                       }
-                      title="Drag to reorder"
+                      title={t.dragToReorder}
                     >
                       <DragGripIcon />
                     </button>

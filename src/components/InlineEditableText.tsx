@@ -10,13 +10,18 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { sanitizeDashFree, sanitizeLiveTextInput } from "../api/client";
-import { STRINGS } from "../strings";
+import { useI18n } from "../i18n";
 
 interface InlineEditableTextProps {
   value: string;
   onCommit: (nextValue: string) => Promise<void> | void;
   className?: string;
   style?: React.CSSProperties;
+  /**
+   * Bump this number (e.g. from a context menu "Rename" action) to switch the
+   * text into edit mode programmatically. Initial value never starts editing.
+   */
+  editingTrigger?: number;
 }
 
 export const InlineEditableText: React.FC<InlineEditableTextProps> = ({
@@ -24,7 +29,9 @@ export const InlineEditableText: React.FC<InlineEditableTextProps> = ({
   onCommit,
   className,
   style,
+  editingTrigger,
 }) => {
+  const { t } = useI18n();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -47,6 +54,16 @@ export const InlineEditableText: React.FC<InlineEditableTextProps> = ({
     setDraft(value);
     setEditing(true);
   };
+
+  const lastTriggerRef = useRef(editingTrigger);
+  useEffect(() => {
+    if (editingTrigger === undefined || editingTrigger === lastTriggerRef.current) return;
+    lastTriggerRef.current = editingTrigger;
+    cancellingRef.current = false;
+    setDraft(value);
+    setEditing(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editingTrigger]);
 
   const commit = async () => {
     if (cancellingRef.current) {
@@ -100,7 +117,7 @@ export const InlineEditableText: React.FC<InlineEditableTextProps> = ({
     <span
       tabIndex={0}
       role="button"
-      title={STRINGS.renameHint}
+      title={t.renameHint}
       className={`inline-rename-trigger selectable-text ${className ?? ""}`}
       style={style}
       onDoubleClick={(e) => {

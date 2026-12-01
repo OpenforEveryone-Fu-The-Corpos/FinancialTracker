@@ -20,18 +20,25 @@ import {
   sanitizeLiveTextInput,
 } from "../api/client";
 import { useI18n } from "../i18n";
-import { CheckIcon, ChevronDownIcon, PlusIcon, TrashIcon } from "./Icons";
+import { ContextMenuEntry, useContextMenu } from "./ContextMenu";
+import { CheckIcon, ChevronDownIcon, PaletteIcon, PlusIcon, RenameIcon, TrashIcon } from "./Icons";
+
+/** Width of every category / language / currency dropdown. Kept compact on purpose. */
+export const PICKER_POPOVER_WIDTH = 264;
 
 export interface ColorPaletteSelectorProps {
   value: string;
   onChange: (nextColorToken: string) => void;
   compact?: boolean;
+  /** Hides the hex text field and custom label (used in tight spots). */
+  dotsOnly?: boolean;
 }
 
 export const ColorPaletteSelector: React.FC<ColorPaletteSelectorProps> = ({
   value,
   onChange,
   compact = false,
+  dotsOnly = false,
 }) => {
   const { t } = useI18n();
   const hexValue = resolveCategoryHexFallback(value);
@@ -64,33 +71,45 @@ export const ColorPaletteSelector: React.FC<ColorPaletteSelectorProps> = ({
             />
           );
         })}
+        {dotsOnly && (
+          <input
+            type="color"
+            className="color-native-input color-native-input-dot"
+            value={hexValue}
+            onChange={(e) => onChange(e.target.value)}
+            title={t.customColorLabel}
+            aria-label={t.customColorLabel}
+          />
+        )}
       </div>
 
-      <div className="color-custom-row">
-        <input
-          type="color"
-          className="color-native-input"
-          value={hexValue}
-          onChange={(e) => onChange(e.target.value)}
-          title={t.customColorLabel}
-          aria-label={t.customColorLabel}
-        />
-        <input
-          type="text"
-          className="input input-sm tabular-nums"
-          style={{ height: 24, fontSize: 11.5, padding: "0 7px", width: 88 }}
-          value={value.startsWith("#") ? value : hexValue}
-          onChange={(e) => {
-            const cleaned = e.target.value.replace(/[^#0-9a-fA-F]/g, "").slice(0, 7);
-            if (/^#[0-9a-fA-F]{3,6}$/.test(cleaned)) {
-              onChange(cleaned);
-            }
-          }}
-          placeholder="#38BDF8"
-          aria-label={t.customColorLabel}
-        />
-        <span style={{ fontSize: 11, color: "var(--text-muted)" }}>{t.customColorLabel}</span>
-      </div>
+      {!dotsOnly && (
+        <div className="color-custom-row">
+          <input
+            type="color"
+            className="color-native-input"
+            value={hexValue}
+            onChange={(e) => onChange(e.target.value)}
+            title={t.customColorLabel}
+            aria-label={t.customColorLabel}
+          />
+          <input
+            type="text"
+            className="input input-sm tabular-nums"
+            style={{ height: 24, fontSize: 11.5, padding: "0 7px", width: 88 }}
+            value={value.startsWith("#") ? value : hexValue}
+            onChange={(e) => {
+              const cleaned = e.target.value.replace(/[^#0-9a-fA-F]/g, "").slice(0, 7);
+              if (/^#[0-9a-fA-F]{3,6}$/.test(cleaned)) {
+                onChange(cleaned);
+              }
+            }}
+            placeholder="#38BDF8"
+            aria-label={t.customColorLabel}
+          />
+          <span style={{ fontSize: 11, color: "var(--text-muted)" }}>{t.customColorLabel}</span>
+        </div>
+      )}
     </div>
   );
 };
@@ -106,12 +125,18 @@ export interface CategoryPickerProps {
     scope: CategoryScope
   ) => Promise<string | void>;
   onUpdateCategoryColor?: (category: CategoryView, nextColorToken: string) => Promise<void>;
+  onRenameCategory?: (categoryId: string, nextTitle: string) => Promise<void>;
   onDeleteCategory?: (
     categoryId: string,
     reassignToCategoryId?: string | null
   ) => Promise<void>;
   variant?: "input" | "pill";
   placeholder?: string;
+}
+
+function isCategoryInUseError(msg: string): boolean {
+  const lower = msg.toLowerCase();
+  return lower.includes("in use") || lower.includes("categoryinuse");
 }
 
 export const CategoryPicker: React.FC<CategoryPickerProps> = ({
@@ -121,12 +146,14 @@ export const CategoryPicker: React.FC<CategoryPickerProps> = ({
   onSelect,
   onCreateCategory,
   onUpdateCategoryColor,
+  onRenameCategory,
   onDeleteCategory,
   variant = "input",
   placeholder,
 }) => {
   const { t } = useI18n();
   const effectivePlaceholder = placeholder ?? t.selectCategoryPlaceholder;
+  const ctx = useContextMenu();
 
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -134,11 +161,15 @@ export const CategoryPicker: React.FC<CategoryPickerProps> = ({
   const [creating, setCreating] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [recoloringCatId, setRecoloringCatId] = useState<string | null>(null);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [renamingCatId, setRenamingCatId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [newTitle, setNewTitle] = useState("");
+  const [newColorOpen, setNewColorOpen] = useState(false);
   const [popoverPos, setPopoverPos] = useState<{
     top: number;
     left: number;
-    minWidth: number;
+    width: number;
     maxHeight: number;
   } | null>(null);
 
@@ -147,33 +178,35 @@ export const CategoryPicker: React.FC<CategoryPickerProps> = ({
     [categories, scope]
   );
 
-  const defaultColorToken = useMemo(() => {
+  const nextDefaultColor = useCallback(() => {
     const opt = CATEGORY_COLOR_OPTIONS[scopedCategories.length % CATEGORY_COLOR_OPTIONS.length];
     return opt.cssBackground ? opt.token : opt.hex;
   }, [scopedCategories.length]);
 
-  const [chosenColor, setChosenColor] = useState<string>(defaultColorToken);
+  const [chosenColor, setChosenColor] = useState<string>(nextDefaultColor);
 
   const wrapRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const filterInputRef = useRef<HTMLInputElement>(null);
+  const newTitleRef = useRef<HTMLInputElement>(null);
+  const renameInputRef = useRef<HTMLInputElement>(null);
 
   const updatePopoverPosition = useCallback(() => {
     const trigger = triggerRef.current;
     if (!trigger) return;
     const rect = trigger.getBoundingClientRect();
-    const popWidth = Math.max(280, rect.width);
-    const estHeight = 320;
+    const width = Math.min(PICKER_POPOVER_WIDTH, window.innerWidth - 16);
     const spaceBelow = window.innerHeight - rect.bottom - 12;
     const spaceAbove = rect.top - 12;
-    const openAbove = spaceBelow < 220 && spaceAbove > spaceBelow;
-    const maxHeight = Math.max(180, Math.min(380, openAbove ? spaceAbove : spaceBelow));
+    const openAbove = spaceBelow < 260 && spaceAbove > spaceBelow;
+    const maxHeight = Math.max(200, Math.min(420, openAbove ? spaceAbove : spaceBelow));
+    const estHeight = Math.min(maxHeight, popoverRef.current?.offsetHeight ?? 340);
     const top = openAbove
-      ? Math.max(8, rect.top - Math.min(estHeight, maxHeight) - 6)
-      : Math.min(window.innerHeight - 180, rect.bottom + 6);
-    const left = Math.max(8, Math.min(rect.left, window.innerWidth - popWidth - 8));
-    setPopoverPos({ top, left, minWidth: popWidth, maxHeight });
+      ? Math.max(8, rect.top - estHeight - 6)
+      : Math.min(window.innerHeight - 200, rect.bottom + 6);
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+    setPopoverPos({ top, left, width, maxHeight });
   }, []);
 
   const selectedCategory = useMemo(
@@ -192,41 +225,72 @@ export const CategoryPicker: React.FC<CategoryPickerProps> = ({
     return scopedCategories.filter((c) => c.title.toLowerCase().includes(queryLower));
   }, [scopedCategories, queryLower]);
 
-  const exactMatchExists = useMemo(() => {
-    if (!queryLower) return false;
-    return scopedCategories.some((c) => c.title.trim().toLowerCase() === queryLower);
-  }, [scopedCategories, queryLower]);
+  const titleExists = useCallback(
+    (title: string) => {
+      const lower = title.trim().toLowerCase();
+      return lower.length > 0 && scopedCategories.some((c) => c.title.trim().toLowerCase() === lower);
+    },
+    [scopedCategories]
+  );
 
-  const canCreate = trimmedQuery.length > 0 && !exactMatchExists;
-  const totalOptions = filteredCategories.length + (canCreate ? 1 : 0);
+  const canCreateFromQuery = trimmedQuery.length > 0 && !titleExists(trimmedQuery);
+  const totalOptions = filteredCategories.length + (canCreateFromQuery ? 1 : 0);
   const activeIdx =
     totalOptions === 0 ? -1 : Math.min(Math.max(0, highlightIndex), totalOptions - 1);
 
-  const openPopover = () => {
-    setQuery("");
+  const resetTransientState = () => {
     setPendingDeleteId(null);
     setRecoloringCatId(null);
-    setDeleteError(null);
+    setRenamingCatId(null);
+    setActionError(null);
+    setNewColorOpen(false);
+  };
+
+  const openPopover = (opts?: { renameId?: string; recolorId?: string }) => {
+    setQuery("");
+    setNewTitle("");
+    resetTransientState();
     const currentIdx = scopedCategories.findIndex((c) => c.id === selectedId);
     setHighlightIndex(currentIdx >= 0 ? currentIdx : 0);
-    const opt = CATEGORY_COLOR_OPTIONS[scopedCategories.length % CATEGORY_COLOR_OPTIONS.length];
-    setChosenColor(opt.cssBackground ? opt.token : opt.hex);
+    setChosenColor(nextDefaultColor());
+    if (opts?.renameId) {
+      const cat = scopedCategories.find((c) => c.id === opts.renameId);
+      setRenamingCatId(opts.renameId);
+      setRenameDraft(cat?.title ?? "");
+    }
+    if (opts?.recolorId) {
+      setRecoloringCatId(opts.recolorId);
+    }
     updatePopoverPosition();
     setOpen(true);
   };
 
+  const closePopover = useCallback((refocus = false) => {
+    setOpen(false);
+    setPendingDeleteId(null);
+    setRecoloringCatId(null);
+    setRenamingCatId(null);
+    setNewColorOpen(false);
+    if (refocus) triggerRef.current?.focus();
+  }, []);
+
   useLayoutEffect(() => {
     if (!open) return;
     updatePopoverPosition();
-  }, [open, updatePopoverPosition, recoloringCatId, canCreate]);
+  }, [open, updatePopoverPosition, recoloringCatId, canCreateFromQuery, newColorOpen, pendingDeleteId]);
 
   useEffect(() => {
     if (!open) return;
     const raf = window.requestAnimationFrame(() => {
-      filterInputRef.current?.focus();
+      if (renamingCatId) {
+        renameInputRef.current?.focus();
+        renameInputRef.current?.select();
+      } else {
+        filterInputRef.current?.focus();
+      }
     });
     return () => window.cancelAnimationFrame(raf);
-  }, [open]);
+  }, [open, renamingCatId]);
 
   useEffect(() => {
     if (!open) return;
@@ -237,18 +301,13 @@ export const CategoryPicker: React.FC<CategoryPickerProps> = ({
         !wrapRef.current.contains(target) &&
         (!popoverRef.current || !popoverRef.current.contains(target))
       ) {
-        setOpen(false);
-        setPendingDeleteId(null);
-        setRecoloringCatId(null);
+        closePopover();
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !ctx.isOpen) {
         e.stopPropagation();
-        setOpen(false);
-        setPendingDeleteId(null);
-        setRecoloringCatId(null);
-        triggerRef.current?.focus();
+        closePopover(true);
       }
     };
     const onWindowResize = () => updatePopoverPosition();
@@ -268,25 +327,36 @@ export const CategoryPicker: React.FC<CategoryPickerProps> = ({
       window.removeEventListener("resize", onWindowResize);
       window.removeEventListener("scroll", onWindowScroll, true);
     };
-  }, [open, updatePopoverPosition]);
+  }, [open, updatePopoverPosition, closePopover, ctx.isOpen]);
 
   const handleSelectExisting = async (categoryId: string) => {
-    setOpen(false);
+    closePopover();
     setQuery("");
-    setPendingDeleteId(null);
     await onSelect(categoryId);
   };
 
-  const handleCreate = async () => {
-    if (!canCreate || creating) return;
+  const createCategory = async (rawTitle: string, colorToken: string) => {
+    const title = sanitizeDashFree(rawTitle);
+    if (!title || creating) return;
+    if (titleExists(title)) {
+      const existing = scopedCategories.find(
+        (c) => c.title.trim().toLowerCase() === title.toLowerCase()
+      );
+      if (existing) await handleSelectExisting(existing.id);
+      return;
+    }
     setCreating(true);
+    setActionError(null);
     try {
-      const newId = await onCreateCategory(trimmedQuery, chosenColor, scope);
+      const newId = await onCreateCategory(title, colorToken, scope);
       if (newId) {
         await onSelect(newId);
       }
       setQuery("");
-      setOpen(false);
+      setNewTitle("");
+      closePopover();
+    } catch (err) {
+      setActionError(sanitizeDashFree(err instanceof Error ? err.message : t.categoryActionFailed));
     } finally {
       setCreating(false);
     }
@@ -294,7 +364,7 @@ export const CategoryPicker: React.FC<CategoryPickerProps> = ({
 
   const handleDeleteOption = async (cat: CategoryView, forceAutoMove: boolean) => {
     if (!onDeleteCategory) return;
-    setDeleteError(null);
+    setActionError(null);
     const totalLinked = cat.total_item_count ?? cat.item_count;
     if (!forceAutoMove && totalLinked > 0) {
       setPendingDeleteId((prev) => (prev === cat.id ? null : cat.id));
@@ -309,12 +379,96 @@ export const CategoryPicker: React.FC<CategoryPickerProps> = ({
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "";
-      if (msg.toLowerCase().includes("in use") || msg.toLowerCase().includes("categoryinuse")) {
+      if (isCategoryInUseError(msg)) {
         setPendingDeleteId(cat.id);
       } else {
-        setDeleteError(sanitizeDashFree(msg || "Unable to delete category."));
+        setActionError(sanitizeDashFree(msg || t.categoryActionFailed));
       }
     }
+  };
+
+  const startRename = (cat: CategoryView) => {
+    if (!onRenameCategory) return;
+    setRecoloringCatId(null);
+    setPendingDeleteId(null);
+    setRenamingCatId(cat.id);
+    setRenameDraft(cat.title);
+  };
+
+  const commitRename = async () => {
+    const catId = renamingCatId;
+    if (!catId || !onRenameCategory) return;
+    const cat = scopedCategories.find((c) => c.id === catId);
+    const next = sanitizeDashFree(renameDraft);
+    setRenamingCatId(null);
+    if (!cat || !next || next === cat.title) return;
+    try {
+      await onRenameCategory(catId, next);
+    } catch (err) {
+      setActionError(sanitizeDashFree(err instanceof Error ? err.message : t.categoryActionFailed));
+    }
+  };
+
+  const buildCategoryMenu = (cat: CategoryView, fromTrigger: boolean): ContextMenuEntry[] => {
+    const entries: ContextMenuEntry[] = [
+      { id: "head", header: sanitizeDashFree(cat.title) },
+    ];
+    if (fromTrigger) {
+      entries.push({
+        id: "open",
+        label: t.selectCategoryLabel,
+        icon: <ChevronDownIcon size={12} />,
+        onSelect: () => openPopover(),
+      });
+    }
+    if (onRenameCategory) {
+      entries.push({
+        id: "rename",
+        label: t.contextRename,
+        icon: <RenameIcon />,
+        onSelect: () => {
+          if (fromTrigger || !open) {
+            openPopover({ renameId: cat.id });
+          } else {
+            startRename(cat);
+          }
+        },
+      });
+    }
+    if (onUpdateCategoryColor) {
+      entries.push({
+        id: "color",
+        label: t.contextChangeColor,
+        icon: <PaletteIcon size={13} />,
+        onSelect: () => {
+          if (fromTrigger || !open) {
+            openPopover({ recolorId: cat.id });
+          } else {
+            setRenamingCatId(null);
+            setRecoloringCatId(cat.id);
+          }
+        },
+      });
+    }
+    if (onDeleteCategory) {
+      entries.push({ id: "sep", separator: true });
+      entries.push({
+        id: "delete",
+        label: t.deleteItem,
+        icon: <TrashIcon size={12} />,
+        danger: true,
+        onSelect: () => {
+          const linked = cat.total_item_count ?? cat.item_count;
+          if (linked > 0) {
+            if (fromTrigger || !open) openPopover();
+            setPendingDeleteId(cat.id);
+          } else {
+            void handleDeleteOption(cat, false);
+          }
+        },
+      });
+    }
+    return entries;
   };
 
   const handleTriggerKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
@@ -323,6 +477,9 @@ export const CategoryPicker: React.FC<CategoryPickerProps> = ({
       if (!open) {
         openPopover();
       }
+    } else if (e.key === "F2" && selectedCategory && onRenameCategory) {
+      e.preventDefault();
+      openPopover({ renameId: selectedCategory.id });
     }
   };
 
@@ -343,14 +500,16 @@ export const CategoryPicker: React.FC<CategoryPickerProps> = ({
       e.stopPropagation();
       if (activeIdx >= 0 && activeIdx < filteredCategories.length) {
         void handleSelectExisting(filteredCategories[activeIdx].id);
-      } else if (canCreate && activeIdx === filteredCategories.length) {
-        void handleCreate();
+      } else if (canCreateFromQuery && activeIdx === filteredCategories.length) {
+        void createCategory(trimmedQuery, chosenColor);
       }
+    } else if (e.key === "F2" && activeIdx >= 0 && activeIdx < filteredCategories.length) {
+      e.preventDefault();
+      startRename(filteredCategories[activeIdx]);
     } else if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
-      setOpen(false);
-      triggerRef.current?.focus();
+      closePopover(true);
     }
   };
 
@@ -361,6 +520,8 @@ export const CategoryPicker: React.FC<CategoryPickerProps> = ({
   const triggerLabel = selectedCategory
     ? sanitizeDashFree(selectedCategory.title)
     : effectivePlaceholder;
+
+  const canSubmitNew = sanitizeDashFree(newTitle).length > 0 && !creating;
 
   return (
     <div
@@ -374,16 +535,25 @@ export const CategoryPicker: React.FC<CategoryPickerProps> = ({
         aria-expanded={open}
         aria-haspopup="listbox"
         aria-label={t.selectCategoryLabel}
-        title={triggerLabel}
+        title={`${triggerLabel} · ${t.contextMenuHint}`}
         className={`category-picker-trigger ${
           variant === "pill" ? "variant-pill" : "variant-input"
         } ${open ? "open" : ""}`}
         onClick={() => {
           if (open) {
-            setOpen(false);
+            closePopover();
           } else {
             openPopover();
           }
+        }}
+        onContextMenu={(e) => {
+          if (!selectedCategory || selectedCategory.scope !== scope) {
+            e.preventDefault();
+            e.stopPropagation();
+            openPopover();
+            return;
+          }
+          ctx.openAt(e, buildCategoryMenu(selectedCategory, true));
         }}
         onKeyDown={handleTriggerKeyDown}
       >
@@ -404,7 +574,7 @@ export const CategoryPicker: React.FC<CategoryPickerProps> = ({
               position: "fixed",
               top: popoverPos.top,
               left: popoverPos.left,
-              minWidth: popoverPos.minWidth,
+              width: popoverPos.width,
               maxHeight: popoverPos.maxHeight,
               zIndex: 9000,
               display: "flex",
@@ -427,12 +597,9 @@ export const CategoryPicker: React.FC<CategoryPickerProps> = ({
               aria-label={t.findOrCreateCategoryPlaceholder}
             />
 
-            {deleteError && (
-              <div
-                className="error-banner"
-                style={{ margin: "4px 0", padding: "4px 8px", fontSize: 11 }}
-              >
-                <span>{deleteError}</span>
+            {actionError && (
+              <div className="error-banner category-picker-error">
+                <span>{actionError}</span>
               </div>
             )}
 
@@ -443,6 +610,8 @@ export const CategoryPicker: React.FC<CategoryPickerProps> = ({
                 const catBg = resolveCategoryColor(cat.color_token);
                 const isConfirmingDelete = pendingDeleteId === cat.id;
                 const isRecoloring = recoloringCatId === cat.id;
+                const isRenaming = renamingCatId === cat.id;
+                const linkedCount = cat.total_item_count ?? cat.item_count;
 
                 return (
                   <div key={cat.id}>
@@ -450,23 +619,10 @@ export const CategoryPicker: React.FC<CategoryPickerProps> = ({
                       className={`category-picker-option ${isHighlighted ? "highlighted" : ""} ${
                         isSelected ? "selected" : ""
                       }`}
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 6,
-                      }}
                       onMouseEnter={() => setHighlightIndex(idx)}
+                      onContextMenu={(e) => ctx.openAt(e, buildCategoryMenu(cat, false))}
                     >
-                      <div
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 8,
-                          minWidth: 0,
-                          flex: 1,
-                        }}
-                      >
+                      <div className="category-picker-option-main">
                         {onUpdateCategoryColor ? (
                           <button
                             type="button"
@@ -483,74 +639,119 @@ export const CategoryPicker: React.FC<CategoryPickerProps> = ({
                         ) : (
                           <span className="category-dot" style={{ background: catBg }} />
                         )}
-                        <button
-                          type="button"
-                          role="option"
-                          aria-selected={isSelected}
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            minWidth: 0,
-                            flex: 1,
-                            border: 0,
-                            background: "transparent",
-                            padding: 0,
-                            textAlign: "left",
-                            color: "inherit",
-                            cursor: "pointer",
-                          }}
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => void handleSelectExisting(cat.id)}
-                        >
-                          <span className="category-picker-option-text">
-                            {sanitizeDashFree(cat.title)}
-                          </span>
-                        </button>
+                        {isRenaming ? (
+                          <input
+                            ref={renameInputRef}
+                            type="text"
+                            className="inline-rename-input category-picker-rename-input"
+                            value={renameDraft}
+                            onChange={(e) => setRenameDraft(sanitizeLiveTextInput(e.target.value))}
+                            onKeyDown={(e) => {
+                              blockMinusKeyDown(e);
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                void commitRename();
+                              } else if (e.key === "Escape") {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setRenamingCatId(null);
+                              }
+                            }}
+                            onBlur={() => void commitRename()}
+                            aria-label={t.contextRename}
+                          />
+                        ) : (
+                          <button
+                            type="button"
+                            role="option"
+                            aria-selected={isSelected}
+                            className="category-picker-option-select"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => void handleSelectExisting(cat.id)}
+                            onDoubleClick={(e) => {
+                              if (!onRenameCategory) return;
+                              e.preventDefault();
+                              e.stopPropagation();
+                              startRename(cat);
+                            }}
+                          >
+                            <span className="category-picker-option-text">
+                              {sanitizeDashFree(cat.title)}
+                            </span>
+                            {linkedCount > 0 && (
+                              <span className="category-picker-option-count tabular-nums">
+                                {linkedCount}
+                              </span>
+                            )}
+                          </button>
+                        )}
                       </div>
 
-                      <span
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 4,
-                          flexShrink: 0,
-                        }}
-                      >
-                        {isSelected && !isConfirmingDelete && (
-                          <CheckIcon size={12} className="text-emerald" />
-                        )}
-                        {onDeleteCategory && isConfirmingDelete && (
+                      {!isRenaming && (
+                        <span className="category-picker-option-actions">
+                          {isSelected && !isConfirmingDelete && (
+                            <CheckIcon size={12} className="text-emerald" />
+                          )}
+                          {onRenameCategory && (
+                            <button
+                              type="button"
+                              className="icon-btn category-picker-mini-btn"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                startRename(cat);
+                              }}
+                              title={t.contextRename}
+                              aria-label={t.contextRename}
+                            >
+                              <RenameIcon size={11} />
+                            </button>
+                          )}
+                          {onDeleteCategory && (
+                            <button
+                              type="button"
+                              className="icon-btn category-picker-mini-btn is-danger"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleDeleteOption(cat, false);
+                              }}
+                              title={t.deleteEmptyCategoryHint}
+                              aria-label={t.deleteEmptyCategoryHint}
+                            >
+                              <TrashIcon size={11} />
+                            </button>
+                          )}
+                        </span>
+                      )}
+                    </div>
+
+                    {isConfirmingDelete && onDeleteCategory && (
+                      <div className="category-delete-confirm" onClick={(e) => e.stopPropagation()}>
+                        <span>
+                          {t.categoryInUsePrefix} {linkedCount} {t.categoryInUseSuffix}
+                        </span>
+                        <div className="category-delete-confirm-actions">
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-ghost"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => setPendingDeleteId(null)}
+                          >
+                            {t.cancel}
+                          </button>
                           <button
                             type="button"
                             className="btn btn-sm btn-danger"
-                            style={{ height: 20, padding: "0 6px", fontSize: 10.5 }}
                             onMouseDown={(e) => e.preventDefault()}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void handleDeleteOption(cat, true);
-                            }}
+                            onClick={() => void handleDeleteOption(cat, true)}
                           >
                             {t.moveAndDeleteCategory}
                           </button>
-                        )}
-                        {onDeleteCategory && (
-                          <button
-                            type="button"
-                            className="icon-btn"
-                            style={{ width: 20, height: 20 }}
-                            onMouseDown={(e) => e.preventDefault()}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void handleDeleteOption(cat, false);
-                            }}
-                            title={t.deleteEmptyCategoryHint}
-                            aria-label={t.deleteEmptyCategoryHint}
-                          >
-                            <TrashIcon size={11} />
-                          </button>
-                        )}
-                      </span>
-                    </div>
+                        </div>
+                      </div>
+                    )}
 
                     {isRecoloring && onUpdateCategoryColor && (
                       <div className="category-recolor-box" onClick={(e) => e.stopPropagation()}>
@@ -567,13 +768,7 @@ export const CategoryPicker: React.FC<CategoryPickerProps> = ({
                 );
               })}
 
-              {filteredCategories.length === 0 && !canCreate && (
-                <div className="category-picker-empty">{t.noCategoriesFound}</div>
-              )}
-            </div>
-
-            {canCreate ? (
-              <div className="category-picker-create">
+              {canCreateFromQuery && (
                 <button
                   type="button"
                   role="option"
@@ -584,9 +779,9 @@ export const CategoryPicker: React.FC<CategoryPickerProps> = ({
                   }`}
                   onMouseEnter={() => setHighlightIndex(filteredCategories.length)}
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => void handleCreate()}
+                  onClick={() => void createCategory(trimmedQuery, chosenColor)}
                 >
-                  <span style={{ display: "inline-flex", alignItems: "center", gap: 7, minWidth: 0 }}>
+                  <span className="category-picker-option-main">
                     <PlusIcon size={12} className="text-emerald" />
                     <span
                       className="category-dot"
@@ -597,25 +792,80 @@ export const CategoryPicker: React.FC<CategoryPickerProps> = ({
                     </span>
                   </span>
                 </button>
+              )}
 
+              {filteredCategories.length === 0 && !canCreateFromQuery && (
+                <div className="category-picker-empty">{t.noCategoriesFound}</div>
+              )}
+            </div>
+
+            {/* Always visible quick create: name + color + Enter creates and selects in one step */}
+            <form
+              className="category-picker-create"
+              onSubmit={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                void createCategory(newTitle || trimmedQuery, chosenColor);
+              }}
+            >
+              <div className="category-quick-create-row">
+                <button
+                  type="button"
+                  className={`category-dot-trigger category-quick-color ${newColorOpen ? "is-open" : ""}`}
+                  style={{ background: resolveCategoryColor(chosenColor) }}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => setNewColorOpen((v) => !v)}
+                  title={t.chooseCategoryColorLabel}
+                  aria-label={t.chooseCategoryColorLabel}
+                  aria-expanded={newColorOpen}
+                />
+                <input
+                  ref={newTitleRef}
+                  type="text"
+                  className="input input-sm category-quick-create-input"
+                  value={newTitle}
+                  onChange={(e) => setNewTitle(sanitizeLiveTextInput(e.target.value))}
+                  onKeyDown={(e) => {
+                    blockMinusKeyDown(e);
+                    if (e.key === "Escape") {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      closePopover(true);
+                    }
+                  }}
+                  placeholder={t.newCategoryButton}
+                  aria-label={t.newCategoryButton}
+                />
+                <button
+                  type="submit"
+                  className="btn btn-sm btn-primary category-quick-create-btn"
+                  disabled={!canSubmitNew}
+                  title={t.createCategoryPrefix}
+                  aria-label={t.createCategoryPrefix}
+                >
+                  <PlusIcon size={12} />
+                </button>
+              </div>
+              {(newColorOpen || canCreateFromQuery) && (
                 <ColorPaletteSelector
                   value={chosenColor}
                   compact
+                  dotsOnly
                   onChange={(nextToken) => {
                     setChosenColor(nextToken);
-                    setHighlightIndex(filteredCategories.length);
+                    if (canCreateFromQuery) setHighlightIndex(filteredCategories.length);
                   }}
                 />
-              </div>
-            ) : (
+              )}
               <div className="category-picker-footer-hint">
-                <PlusIcon size={11} />
                 <span>{t.categoryDropdownHint}</span>
               </div>
-            )}
+            </form>
           </div>,
           document.body
         )}
+
+      {ctx.menu}
     </div>
   );
 };

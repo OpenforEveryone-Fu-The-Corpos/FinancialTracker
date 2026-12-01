@@ -10,6 +10,7 @@
 
 import type React from "react";
 import { DomainError } from "../bindings";
+import { STRINGS } from "../strings";
 
 export type CommandResult<T, E> =
   | { status: "ok"; data: T }
@@ -385,22 +386,20 @@ function addThousandDots(digits: string): string {
 }
 
 /**
- * Formats integer cents in EU format (`1.250,00 €` / `(19,99 €)`).
+ * Formats integer cents in EU format (`1.250,00 €`). Amounts never get parentheses or
+ * a minus sign; outflows and overdrawn balances are shown by color and label instead.
+ * `_forceOutflow` is kept so existing call sites stay source compatible.
  */
-export function formatCentsClient(cents: number, currency: string, forceOutflow = false): string {
+export function formatCentsClient(cents: number, currency: string, _forceOutflow = false): string {
   const abs = Math.abs(Math.trunc(cents));
   const whole = addThousandDots(String(Math.floor(abs / 100)));
   const frac = String(abs % 100).padStart(2, "0");
   const unit = resolveCurrencyUnit(currency);
-  const formatted = `${whole},${frac} ${unit}`;
-  if ((forceOutflow && cents > 0) || cents < 0) {
-    return `(${formatted})`;
-  }
-  return formatted;
+  return `${whole},${frac} ${unit}`;
 }
 
 export function formatBillingDayBadge(day: number): string {
-  return `Day ${String(day).padStart(2, "0")}`;
+  return `${STRINGS.billingDayPrefix} ${String(day).padStart(2, "0")}`;
 }
 
 export function daysInMonth(year: number, month1Based: number): number {

@@ -247,3 +247,45 @@ export const SparkleCheckIcon: React.FC<IconProps> = ({ size = 14, className }) 
     <path d="M13.2 2.2V4.6M12 3.4H14.4" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
   </svg>
 );
+
+export const EditIcon: React.FC<IconProps> = ({ size = 13, className }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" className={className} aria-hidden="true">
+    <path d="M11.3 2.5 13.5 4.7 5.2 13H3v-2.2l8.3-8.3Z" stroke="currentColor" strokeWidth="1.35" strokeLinejoin="round" />
+  </svg>
+);
+
+export const RenameIcon: React.FC<IconProps> = ({ size = 13, className }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" className={className} aria-hidden="true">
+    <path d="M2 5.5h7.5M2 10.5h5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    <path d="M12 3v10M10.5 3h3M10.5 13h3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+  </svg>
+);
+
+export const PaletteIcon: React.FC<IconProps> = ({ size = 14, className }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" className={className} aria-hidden="true">
+    <path
+      d="M8 1.8a6.2 6.2 0 1 0 0 12.4h.9a1.5 1.5 0 0 0 1.2-2.4 1.3 1.3 0 0 1 1-2.1h1.5A1.6 1.6 0 0 0 14.2 8 6.2 6.2 0 0 0 8 1.8Z"
+      stroke="currentColor"
+      strokeWidth="1.35"
+      strokeLinejoin="round"
+    />
+    <circle cx="5.2" cy="6.2" r="0.9" fill="currentColor" />
+    <circle cx="8" cy="4.8" r="0.9" fill="currentColor" />
+    <circle cx="10.8" cy="6.4" r="0.9" fill="currentColor" />
+    <circle cx="5.5" cy="9.4" r="0.9" fill="currentColor" />
+  </svg>
+);
+
+export const TagIcon: React.FC<IconProps> = ({ size = 14, className }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" className={className} aria-hidden="true">
+    <path d="M2 2.5h5.3l6.5 6.5-4.8 4.8L2.5 7.3V2.5Z" stroke="currentColor" strokeWidth="1.35" strokeLinejoin="round" />
+    <circle cx="5.2" cy="5.6" r="1.1" fill="currentColor" />
+  </svg>
+);
+
+export const UndoIcon: React.FC<IconProps> = ({ size = 12, className }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" className={className} aria-hidden="true">
+    <path d="M4.5 6.5H10a3.5 3.5 0 0 1 0 7H6" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    <path d="M6.5 4 4 6.5 6.5 9" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);

@@ -552,8 +552,12 @@ mod tests {
             "CSV output must contain zero hyphens: {csv_content}"
         );
         assert!(csv_content.starts_with("Record Type;Title;Category;Date;Status;Amount\r\n"));
-        assert!(csv_content.contains("(19,99 €)"));
-        assert!(csv_content.contains("(42,50 €)"));
+        assert!(csv_content.contains(";19,99 €"));
+        assert!(csv_content.contains(";42,50 €"));
+        assert!(
+            !csv_content.contains('(') && !csv_content.contains(')'),
+            "CSV amounts must not use parentheses: {csv_content}"
+        );
         assert!(csv_content.contains("2026/11/10"));
         assert!(csv_content.contains("\"Fresh Market; Organic\""));
 
@@ -780,27 +784,27 @@ mod tests {
                 0,
             )
             .unwrap();
-        assert_eq!(with_exp.expenses[0].amount_formatted, "(18,50 $)");
+        assert_eq!(with_exp.expenses[0].amount_formatted, "18,50 $");
 
         let switched_gbp = svc
             .record_salary_and_payday(350_000, 15, Some("GBP".into()), 0)
             .unwrap();
         assert_eq!(switched_gbp.salary_schedule.currency_code, "GBP");
         assert_eq!(switched_gbp.salary_schedule.salary_formatted, "3.500,00 £");
-        assert_eq!(switched_gbp.expenses[0].amount_formatted, "(18,50 £)");
+        assert_eq!(switched_gbp.expenses[0].amount_formatted, "18,50 £");
         assert_payload_zero_hyphens(&switched_gbp);
 
         let csv_path = dir.0.join("cycle_gbp.csv");
         svc.export_cycle_csv(&csv_path, 0).unwrap();
         let csv_content = fs::read_to_string(&csv_path).unwrap();
-        assert!(csv_content.contains("(18,50 £)"));
+        assert!(csv_content.contains("18,50 £"));
 
         let switched_chf = svc
             .record_salary_and_payday(350_000, 15, Some("CHF".into()), 0)
             .unwrap();
         assert_eq!(switched_chf.salary_schedule.currency_code, "CHF");
         assert_eq!(switched_chf.salary_schedule.salary_formatted, "3.500,00 CHF");
-        assert_eq!(switched_chf.expenses[0].amount_formatted, "(18,50 CHF)");
+        assert_eq!(switched_chf.expenses[0].amount_formatted, "18,50 CHF");
         assert_payload_zero_hyphens(&switched_chf);
     }
 }

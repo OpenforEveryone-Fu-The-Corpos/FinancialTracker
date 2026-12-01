@@ -1,0 +1,73 @@
+# ============================================================================
+# A Project by Studio DLLusion (https://www.dllusion.com)
+# Required Notice: Copyright (c) 2026 DLLusion (https://www.dllusion.com) / .keng (https://www.youtube.com/channel/UC4IqXVd9iyJKWGw0u-aQWBg)
+#
+# Created for the free community, against corporate exploitation.
+# Studio name "DLLusion", website "www.dllusion.com", author name ".keng"
+# and the official YouTube channel link must remain intact and unaltered
+# in all copies and derivative works.
+# ============================================================================
+
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Verify i18n and formatting
+        run: node scripts/verify-i18n.mjs
+
+      - name: Run Rust tests
+        run: cargo test --workspace
+
+      - name: Build Windows Release EXE & NSIS Installer
+        run: npm run tauri build
+
+      - name: Extract release notes from CHANGELOG.md
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $ver = $tag.TrimStart("v")
+          $content = Get-Content -Raw CHANGELOG.md
+          $pattern = "(?ms)^## Version $([regex]::Escape($ver))\r?\n(.*?)(?=^---|\z)"
+          if ($content -match $pattern) {
+            $notes = $Matches[1].Trim()
+          } else {
+            $notes = "Release $tag of FiT (FinancialTracker)."
+          }
+          Set-Content -Path release_notes.md -Value $notes -Encoding utf8
+
+      - name: Publish GitHub Release with EXE & Installer
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $assets = @("target/release/FiT.exe")
+          $installers = Get-ChildItem -Path "target/release/bundle/nsis" -Filter "*.exe" | ForEach-Object { $_.FullName }
+          $assets += $installers
+          gh release create $tag @assets `
+            --title "FiT $tag" `
+            --notes-file release_notes.md

@@ -202,12 +202,12 @@ mod tests {
         assert_eq!(parse_decimal_to_cents("abc"), Err(DomainError::InvalidAmount));
 
         assert_eq!(format_amount(125_000, "EUR", false), "1.250,00 €");
-        assert_eq!(format_amount(1_999, "EUR", true), "(19,99 €)");
-        assert_eq!(format_amount(-4_500, "EUR", false), "(45,00 €)");
+        assert_eq!(format_amount(1_999, "EUR", true), "19,99 €");
+        assert_eq!(format_amount(-4_500, "EUR", false), "45,00 €");
         assert_eq!(format_amount(0, "EUR", true), "0,00 €");
         assert_eq!(format_amount(125_000, "CHF", false), "1.250,00 CHF");
         assert_eq!(format_amount(250_000, "USD", false), "2.500,00 $");
-        assert_eq!(format_amount(1_999, "USD", true), "(19,99 $)");
+        assert_eq!(format_amount(1_999, "USD", true), "19,99 $");
         assert_eq!(format_amount(250_000, "GBP", false), "2.500,00 £");
         assert_eq!(format_amount(250_000, "PLN", false), "2.500,00 zł");
         assert_eq!(format_amount(250_000, "CZK", false), "2.500,00 Kč");
@@ -484,6 +484,10 @@ mod tests {
                     assert!(!contains_forbidden_dash(curr.name));
                     let s = format_amount(amount, curr.code, outflow);
                     assert!(!contains_forbidden_dash(&s), "Formatted amount has dash: {s}");
+                    assert!(
+                        !s.contains('(') && !s.contains(')'),
+                        "Formatted amount has parentheses: {s}"
+                    );
                 }
             }
         }

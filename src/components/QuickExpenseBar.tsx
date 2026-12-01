@@ -39,6 +39,8 @@ export interface QuickExpenseBarProps {
     colorToken: string,
     scope: CategoryScope
   ) => Promise<string | void>;
+  onRenameCategory?: (categoryId: string, nextTitle: string) => Promise<void>;
+  onUpdateCategoryColor?: (category: CategoryView, nextColorToken: string) => Promise<void>;
   onDeleteCategory: (id: string, reassignToCategoryId?: string | null) => Promise<void>;
   ensureCategoryInScope: (chosenId: string, scope: CategoryScope) => Promise<string>;
 }
@@ -49,6 +51,8 @@ export const QuickExpenseBar: React.FC<QuickExpenseBarProps> = ({
   defaultDate,
   onSubmitExpense,
   onCreateCategory,
+  onRenameCategory,
+  onUpdateCategoryColor,
   onDeleteCategory,
   ensureCategoryInScope,
 }) => {
@@ -97,7 +101,7 @@ export const QuickExpenseBar: React.FC<QuickExpenseBarProps> = ({
     try {
       const catId = await ensureCategoryInScope(categoryId, "SingleExpenses");
       if (!catId) {
-        throw new Error("Select or create an expense category.");
+        throw new Error(t.selectCategoryFirstError);
       }
       await onSubmitExpense({
         id: null,
@@ -112,7 +116,7 @@ export const QuickExpenseBar: React.FC<QuickExpenseBarProps> = ({
       setAmount("");
       titleInputRef.current?.focus();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Unable to add expense.");
+      setErrorMsg(err instanceof Error ? err.message : t.addExpenseFailed);
     } finally {
       setSaving(false);
     }
@@ -165,6 +169,8 @@ export const QuickExpenseBar: React.FC<QuickExpenseBarProps> = ({
             selectedId={categoryId || (expenseCategories[0]?.id ?? "")}
             onSelect={setCategoryId}
             onCreateCategory={onCreateCategory}
+            onRenameCategory={onRenameCategory}
+            onUpdateCategoryColor={onUpdateCategoryColor}
             onDeleteCategory={onDeleteCategory}
           />
         </div>

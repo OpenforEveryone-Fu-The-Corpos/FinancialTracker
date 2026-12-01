@@ -88,7 +88,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           <span className="titlebar-app-name" data-tauri-drag-region>{t.exeTitleBar}</span>
           {unlocked && (
             <span className="titlebar-mode-chip" data-tauri-drag-region>
-              {layout === "simple" ? t.layoutSimple : t.layoutMicrosoft}
+              {layout === "simple" ? t.layoutSimple : t.layoutDefault}
             </span>
           )}
         </div>
@@ -112,8 +112,8 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             type="button"
             className="window-btn"
             onClick={handleMinimize}
-            aria-label="Minimize window"
-            title="Minimize"
+            aria-label={t.minimizeWindow}
+            title={t.minimizeWindow}
           >
             <MinimizeIcon />
           </button>
@@ -121,8 +121,8 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             type="button"
             className="window-btn"
             onClick={handleToggleMaximize}
-            aria-label={isMaximized ? "Restore window" : "Maximize window"}
-            title={isMaximized ? "Restore" : "Maximize"}
+            aria-label={isMaximized ? t.restoreWindow : t.maximizeWindow}
+            title={isMaximized ? t.restoreWindow : t.maximizeWindow}
           >
             {isMaximized ? <RestoreIcon /> : <MaximizeIcon />}
           </button>
@@ -130,8 +130,8 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             type="button"
             className="window-btn close"
             onClick={handleClose}
-            aria-label="Close window"
-            title="Close"
+            aria-label={t.closeWindow}
+            title={t.closeWindow}
           >
             <CloseIcon />
           </button>

@@ -1,7 +1,7 @@
 {
   "name": "fit-desktop",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Private, offline budget tracker for Windows by Studio DLLusion (.keng). Encrypted local vault, no cloud.",
   "homepage": "https://www.dllusion.com",
   "author": ".keng (Studio DLLusion, https://www.dllusion.com) <358334501+OpenforEveryone-Fu-The-Corpos@users.noreply.github.com>",

@@ -36,6 +36,7 @@ import {
   stepCalendarDate,
 } from "../api/client";
 import { CategoryPicker, ColorPaletteSelector } from "../components/CategoryPicker";
+import { ContextMenuEntry, useContextMenu } from "../components/ContextMenu";
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -48,6 +49,7 @@ import {
 import { InlineEditableText } from "../components/InlineEditableText";
 import { usePointerDrag } from "../components/usePointerDrag";
 import { useI18n } from "../i18n";
+import { paymentStatusLabel } from "../i18n/labels";
 import { STRINGS } from "../strings";
 
 export interface SubscriptionsViewProps {
@@ -505,7 +507,8 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
   onUpsertCategory,
   onDeleteCategory,
 }) => {
-  useI18n();
+  const { t } = useI18n();
+  const ctx = useContextMenu();
   const { categories, subscriptions, cycle_header, salary_schedule } = payload;
 
   const [workbenchError, setWorkbenchError] = useState<string | null>(null);
@@ -847,6 +850,43 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
         } ${isDragging ? "is-dragging" : ""} ${
           isDropBefore ? "drop-before" : isDropAfter ? "drop-after" : ""
         }`}
+        onContextMenu={(e) => {
+          const entries: ContextMenuEntry[] = [
+            { id: "hdr", header: safeTitle },
+            {
+              id: "toggle",
+              label: isPaid ? t.markAsOpen : t.markAsPaid,
+              icon: <CheckIcon size={13} />,
+              onSelect: () => runSafe(() => onTogglePaid("Subscription", sub.id, cycle_header.cycle_index)),
+            },
+            {
+              id: "pause",
+              label: sub.active ? t.pauseSubscriptionHint : t.resumeSubscriptionHint,
+              onSelect: () =>
+                runSafe(() =>
+                  onUpsertSubscription({
+                    id: sub.id,
+                    title: sub.title,
+                    amount_raw: centsToEuInput(sub.amount_cents),
+                    cadence: sub.cadence,
+                    billing_day: sub.billing_day,
+                    billing_month: sub.billing_month,
+                    category_id: sub.category_id,
+                    active: !sub.active,
+                  })
+                ),
+            },
+            { id: "sep", separator: true },
+            {
+              id: "delete",
+              label: t.deleteItem,
+              icon: <TrashIcon size={13} />,
+              danger: true,
+              onSelect: () => runSafe(() => onDeleteSubscription(sub.id)),
+            },
+          ];
+          ctx.openAt(e, entries);
+        }}
         onKeyDown={(e) => {
           if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
             e.preventDefault();
@@ -882,15 +922,15 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
                 onTogglePaid("Subscription", sub.id, cycle_header.cycle_index)
               )
             }
-            title={isPaid ? "Mark as open for this cycle" : "Mark as paid for this cycle"}
-            aria-label={`Toggle payment status for ${safeTitle}`}
+            title={isPaid ? t.markAsOpen : t.markAsPaid}
+            aria-label={`${isPaid ? t.markAsOpen : t.markAsPaid}: ${safeTitle}`}
           >
             {isPaid && <CheckIcon size={11} />}
-            <span>{sanitizeDashFree(sub.status_label)}</span>
+            <span>{paymentStatusLabel(t, sub.payment_status)}</span>
           </button>
           {sub.active && sub.is_due && (
-            <span className="status-badge amber" title="Due in current cycle">
-              {STRINGS.dueNowBadge}
+            <span className="status-badge amber" title={t.dueNowBadge}>
+              {t.dueNowBadge}
             </span>
           )}
         </div>
@@ -923,6 +963,19 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
             onCreateCategory={(title, colorToken, scope) =>
               onUpsertCategory({ id: null, title, color_token: colorToken, scope })
             }
+            onRenameCategory={(catId, nextTitle) =>
+              runSafe(() => onRenameInline("Category", catId, nextTitle))
+            }
+            onUpdateCategoryColor={async (cat, nextColorToken) => {
+              await runSafe(() =>
+                onUpsertCategory({
+                  id: cat.id,
+                  title: cat.title,
+                  color_token: nextColorToken,
+                  scope: cat.scope,
+                }).then(() => {})
+              );
+            }}
             onDeleteCategory={onDeleteCategory}
           />
         </div>
@@ -1089,8 +1142,8 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
                 e
               )
             }
-            title="Drag to reorder or move category"
-            aria-label={`Reorder ${safeTitle}`}
+            title={t.dragToReorder}
+            aria-label={`${t.dragToReorder}: ${safeTitle}`}
           >
             <DragGripIcon />
           </button>
@@ -1104,6 +1157,7 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 0 }}>
+      {ctx.menu}
       {workbenchError && (
         <div className="error-banner" role="alert">
           <span>{workbenchError}</span>
@@ -1112,7 +1166,7 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
             className="btn btn-sm btn-ghost"
             onClick={() => setWorkbenchError(null)}
           >
-            {STRINGS.dismiss}
+            {t.dismiss}
           </button>
         </div>
       )}
@@ -1123,13 +1177,13 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
           <strong className="selectable-text">
             {formatCentsClient(metrics.activeMonthlyCents, salary_schedule.currency_code, false)}
           </strong>
-          <span>{STRINGS.perMonthUnit}</span>
+          <span>{t.perMonthUnit}</span>
           <span className="sub-summary-sep">·</span>
-          <span>{`${metrics.paidActiveCount} of ${metrics.activeCount} paid`}</span>
+          <span>{`${metrics.paidActiveCount} ${t.ofConnector} ${metrics.activeCount} ${t.paidSuffix}`}</span>
           {metrics.pausedCount > 0 && (
             <>
               <span className="sub-summary-sep">·</span>
-              <span>{`${metrics.pausedCount} paused`}</span>
+              <span>{`${metrics.pausedCount} ${t.pausedLabel}`}</span>
             </>
           )}
         </div>

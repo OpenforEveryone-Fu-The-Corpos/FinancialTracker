@@ -105,8 +105,12 @@ export function usePointerDrag({
 
   const autoScrollNearestContainer = useCallback((clientX: number, clientY: number) => {
     const elem = document.elementFromPoint(clientX, clientY) as HTMLElement | null;
-    const scroller = (elem?.closest(".virtual-viewport") ??
+    const scroller = (elem?.closest(".simple-pane-scroll") ??
+      elem?.closest(".virtual-table-body") ??
+      elem?.closest(".virtual-viewport") ??
+      elem?.closest(".content-layer") ??
       elem?.closest(".app-main") ??
+      document.querySelector(".content-layer") ??
       document.querySelector(".app-main")) as HTMLElement | null;
     if (!scroller) return;
 

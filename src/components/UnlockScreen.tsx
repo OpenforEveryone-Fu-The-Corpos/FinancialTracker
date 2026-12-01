@@ -97,11 +97,11 @@ export const UnlockScreen: React.FC<UnlockScreenProps> = ({
     e.preventDefault();
     setError(null);
     if (pin.trim().length < 4) {
-      setError("Choose a PIN with at least 4 characters.");
+      setError(t.pinMinLengthError);
       return;
     }
     if (pin !== confirmPin) {
-      setError("PIN entries do not match.");
+      setError(t.pinMismatchError);
       return;
     }
     setStep(2);
@@ -112,15 +112,15 @@ export const UnlockScreen: React.FC<UnlockScreenProps> = ({
     setError(null);
     if (secondaryPin.trim().length > 0) {
       if (secondaryPin.trim().length < 4) {
-        setError("Secondary Profile PIN must have at least 4 characters.");
+        setError(t.secondaryPinMinError);
         return;
       }
       if (secondaryPin !== confirmSecondaryPin) {
-        setError("Secondary Profile PIN entries do not match.");
+        setError(t.secondaryPinMismatchError);
         return;
       }
       if (secondaryPin.trim() === pin.trim()) {
-        setError("Secondary Profile PIN must differ from your Primary Vault PIN.");
+        setError(t.secondaryPinSameAsPrimaryError);
         return;
       }
     }
@@ -132,7 +132,7 @@ export const UnlockScreen: React.FC<UnlockScreenProps> = ({
     setError(null);
     const parsedPayday = Number.parseInt(paydayDay, 10);
     if (!Number.isFinite(parsedPayday) || parsedPayday < 1 || parsedPayday > 31) {
-      setError("Payday must be a day between 1 and 31.");
+      setError(t.paydayRangeError);
       return;
     }
     const effectiveSalary = unknownIncome || !salaryRaw.trim() ? "0,00" : salaryRaw.trim();
@@ -209,19 +209,19 @@ export const UnlockScreen: React.FC<UnlockScreenProps> = ({
     e.preventDefault();
     setError(null);
     if (!backupPath) {
-      setError("Select a .fitbackup file first.");
+      setError(t.noBackupFileSelected);
       return;
     }
     if (backupRequiresPassword && !backupPassword) {
-      setError("Enter the backup password.");
+      setError(t.backupPasswordLabel);
       return;
     }
     if (pin.trim().length < 4) {
-      setError("Choose a PIN with at least 4 characters for the restored vault.");
+      setError(t.pinMinLengthError);
       return;
     }
     if (pin !== confirmPin) {
-      setError("PIN entries do not match.");
+      setError(t.pinMismatchError);
       return;
     }
     setBusy(true);
@@ -339,7 +339,7 @@ export const UnlockScreen: React.FC<UnlockScreenProps> = ({
             </p>
             <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
               <button type="button" className="btn btn-sm" onClick={handlePickBackup}>
-                Select backup file
+                {t.selectBackupFileButton}
               </button>
               <span
                 className="selectable-text"
@@ -352,14 +352,14 @@ export const UnlockScreen: React.FC<UnlockScreenProps> = ({
                 }}
                 title={backupPath ?? ""}
               >
-                {backupPath ?? "No file selected"}
+                {backupPath ?? t.noBackupFileSelected}
               </span>
             </div>
 
             {backupRequiresPassword ? (
               <div>
                 <label className="field-label" htmlFor="restore-password">
-                  Backup password
+                  {t.backupPasswordLabel}
                 </label>
                 <input
                   id="restore-password"
@@ -372,14 +372,14 @@ export const UnlockScreen: React.FC<UnlockScreenProps> = ({
               </div>
             ) : (
               <div className="status-badge emerald" style={{ alignSelf: "flex-start" }}>
-                Quick Backup detected · Bound to your Windows account (no backup password needed)
+                {t.backupPasswordNotRequiredHint}
               </div>
             )}
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
               <div>
                 <label className="field-label" htmlFor="restore-pin">
-                  New vault PIN
+                  {t.newVaultPinLabel}
                 </label>
                 <input
                   id="restore-pin"

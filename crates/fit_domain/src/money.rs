@@ -133,21 +133,16 @@ fn normalize_decimal_input(trimmed: &str) -> Result<String, DomainError> {
 /// Formats integer cents into EU display (`1.250,00 €`) with dot thousand separators,
 /// comma decimals, and zero minus signs.
 ///
-/// Negative balances or outflows when `force_outflow` is true use accounting parentheses
-/// such as `(19,99 €)` rather than minus signs.
-pub fn format_amount(cents: i64, currency: &str, force_outflow: bool) -> String {
+/// Amounts are always shown plainly (`19,99 €`): no accounting parentheses and no minus
+/// sign. Outflows and overdrawn balances are marked by color and by their label in the UI.
+/// `_force_outflow` is kept so existing call sites stay source compatible.
+pub fn format_amount(cents: i64, currency: &str, _force_outflow: bool) -> String {
     let abs_cents = cents.unsigned_abs();
     let whole = abs_cents / 100;
     let frac = abs_cents % 100;
     let whole_str = format_with_dots(whole);
     let unit = currency_display_unit(currency);
-
-    let is_outflow = cents < 0 || (force_outflow && cents > 0);
-    if is_outflow {
-        format!("({whole_str},{frac:02} {unit})")
-    } else {
-        format!("{whole_str},{frac:02} {unit}")
-    }
+    format!("{whole_str},{frac:02} {unit}")
 }
 
 fn format_with_dots(value: u64) -> String {

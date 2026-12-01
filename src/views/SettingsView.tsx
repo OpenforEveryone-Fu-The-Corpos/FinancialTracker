@@ -26,9 +26,9 @@ import {
   sanitizeCurrencyInput,
   sanitizeLiveTextInput,
 } from "../api/client";
-import { CustomColorsEditor } from "../components/CustomColorsEditor";
-import { DLLusionWordmark, PlusIcon, TrashIcon } from "../components/Icons";
+import { CheckIcon, DLLusionWordmark, PlusIcon, TrashIcon } from "../components/Icons";
 import { LanguagePicker, useI18n } from "../i18n";
+import { fillTemplate } from "../i18n/labels";
 import { LayoutMode, useThemeAndLayout } from "../theme/themes";
 
 interface SettingsViewProps {
@@ -79,9 +79,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     themes,
     customGradient,
     layout,
+    defaultLayout,
     setThemeId,
     setCustomGradient,
     setLayout,
+    setDefaultLayout,
   } = useThemeAndLayout();
 
   // Multi-folder backup creation state
@@ -142,11 +144,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setErrorMsg(null);
     setStatusMessage(null);
     if (!newBkpFolder.trim()) {
-      setErrorMsg("Select a backup folder first.");
+      setErrorMsg(t.selectBackupFolderFirst);
       return;
     }
     if (newBkpUsePassword && newBkpPassword.trim().length < MIN_BACKUP_PASSWORD_LEN) {
-      setErrorMsg(`Backup password requires at least ${MIN_BACKUP_PASSWORD_LEN} characters.`);
+      setErrorMsg(fillTemplate(t.backupPasswordMinError, { n: MIN_BACKUP_PASSWORD_LEN }));
       return;
     }
     const mins = Math.max(1, Number.parseInt(newBkpMinutes, 10) || 5);
@@ -165,9 +167,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       setNewBkpLabel("");
       setNewBkpPassword("");
       setAddingTarget(false);
-      setStatusMessage("Backup folder rule saved.");
+      setStatusMessage(t.backupRuleSaved);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Unable to save backup folder rule.");
+      setErrorMsg(err instanceof Error ? err.message : t.actionFailed);
     }
   };
 
@@ -204,10 +206,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       );
       if (typeof selected === "string" && selected.trim()) {
         await onUpdatePreferences(selected, settings.privacy_blur_on_unfocus);
-        setStatusMessage("Backup folder saved locally.");
+        setStatusMessage(t.backupFolderSaved);
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Unable to open folder dialog.");
+      setErrorMsg(err instanceof Error ? err.message : t.actionFailed);
     }
   };
 
@@ -218,17 +220,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     const targetFolder =
       settings.backup_folder || settings.backup_targets[0]?.folder_path || "";
     if (!targetFolder) {
-      setErrorMsg("Select or add a backup folder first.");
+      setErrorMsg(t.selectBackupFolderFirst);
       return;
     }
     if (backupPin.trim().length < MIN_BACKUP_PASSWORD_LEN) {
-      setErrorMsg(
-        `Choose a backup password with at least ${MIN_BACKUP_PASSWORD_LEN} characters.`
-      );
+      setErrorMsg(fillTemplate(t.backupPasswordMinError, { n: MIN_BACKUP_PASSWORD_LEN }));
       return;
     }
     if (backupPin !== backupPinConfirm) {
-      setErrorMsg("Backup password entries do not match.");
+      setErrorMsg(t.backupPasswordMismatchError);
       return;
     }
     try {
@@ -237,7 +237,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       setBackupPinConfirm("");
       setStatusMessage(`${result.summary} · ${result.file_path}`);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Snapshot export failed.");
+      setErrorMsg(err instanceof Error ? err.message : t.actionFailed);
     }
   };
 
@@ -272,7 +272,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    setStatusMessage("Language JSON pack exported.");
+    setStatusMessage(t.languageExportedNotice);
   };
 
   const handleImportLanguageFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -283,9 +283,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     try {
       const raw = await file.text();
       const imported = importLanguagePackJson(raw);
-      setStatusMessage(`Imported and activated language: ${imported.nativeName} (${imported.code})`);
+      setStatusMessage(`${t.languageImportedPrefix}: ${imported.nativeName} (${imported.code})`);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Invalid language JSON file.");
+      setErrorMsg(err instanceof Error ? err.message : t.actionFailed);
     }
   };
 
@@ -294,18 +294,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setErrorMsg(null);
     setStatusMessage(null);
     if (!primaryPinForSecondary.trim() || secondaryPin.trim().length < 4) {
-      setErrorMsg(
-        "Enter your primary PIN and a secondary profile PIN with at least 4 characters."
-      );
+      setErrorMsg(t.secondaryPinMinError);
       return;
     }
     try {
       await onConfigureSecondaryPin(primaryPinForSecondary, secondaryPin);
       setPrimaryPinForSecondary("");
       setSecondaryPin("");
-      setStatusMessage("Secondary profile PIN saved.");
+      setStatusMessage(t.secondaryPinSaved);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Unable to save secondary profile PIN.");
+      setErrorMsg(err instanceof Error ? err.message : t.actionFailed);
     }
   };
 
@@ -314,11 +312,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setErrorMsg(null);
     setStatusMessage(null);
     if (newPin.trim().length < 4) {
-      setErrorMsg("Choose a new PIN with at least 4 characters.");
+      setErrorMsg(t.pinMinLengthError);
       return;
     }
     if (newPin !== newPinConfirm) {
-      setErrorMsg("New PIN entries do not match.");
+      setErrorMsg(t.pinMismatchError);
       return;
     }
     try {
@@ -326,9 +324,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       setOldPin("");
       setNewPin("");
       setNewPinConfirm("");
-      setStatusMessage("Primary PIN changed.");
+      setStatusMessage(t.primaryPinChanged);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Unable to change the PIN.");
+      setErrorMsg(err instanceof Error ? err.message : t.actionFailed);
     }
   };
 
@@ -338,14 +336,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setStatusMessage(null);
     const cents = parseDecimalToCentsClient(openingBalanceRaw || "0", true);
     if (cents === null) {
-      setErrorMsg("Enter a valid opening balance (e.g. 1.250,00).");
+      setErrorMsg(t.invalidOpeningBalanceError);
       return;
     }
     try {
       await onSetOpeningBalance(openingNegative ? -cents : cents);
-      setStatusMessage("Opening balance saved. All cycles were recalculated.");
+      setStatusMessage(t.openingBalanceSaved);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Unable to save the opening balance.");
+      setErrorMsg(err instanceof Error ? err.message : t.actionFailed);
     }
   };
 
@@ -353,21 +351,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setErrorMsg(null);
     setStatusMessage(null);
     if (!primaryPinForSecondary.trim()) {
-      setErrorMsg("Enter your primary PIN to remove the secondary profile PIN.");
+      setErrorMsg(t.pinMinLengthError);
       return;
     }
     try {
       await onRemoveSecondaryPin(primaryPinForSecondary);
       setPrimaryPinForSecondary("");
       setSecondaryPin("");
-      setStatusMessage("Secondary profile PIN removed.");
+      setStatusMessage(t.secondaryPinRemoved);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Unable to remove secondary profile PIN.");
+      setErrorMsg(err instanceof Error ? err.message : t.actionFailed);
     }
   };
 
   const layoutOptions: Array<{ id: LayoutMode; title: string; desc: string }> = [
-    { id: "microsoft", title: t.layoutMicrosoft, desc: t.layoutMicrosoftDesc },
+    { id: "default", title: t.layoutDefault, desc: t.layoutDefaultDesc },
     { id: "simple", title: t.layoutSimple, desc: t.layoutSimpleDesc },
   ];
 
@@ -469,15 +467,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="layout-selector-grid">
               {layoutOptions.map((opt) => {
                 const active = layout === opt.id;
+                const isStart = defaultLayout === opt.id;
                 return (
-                  <button
+                  <div
                     key={opt.id}
-                    type="button"
+                    role="button"
+                    tabIndex={0}
                     className={`layout-card-btn ${active ? "active" : ""}`}
                     onClick={() => setLayout(opt.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setLayout(opt.id);
+                      }
+                    }}
                   >
                     <div className="layout-card-wireframe" aria-hidden="true">
-                      {opt.id === "microsoft" ? (
+                      {opt.id === "default" ? (
                         <div className="wireframe-ms">
                           <div className="wf-sidebar">
                             <span className="wf-nav-dot active" />
@@ -506,13 +512,54 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         </div>
                       )}
                     </div>
-                    <strong style={{ fontSize: 13.5 }}>{opt.title}</strong>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, width: "100%" }}>
+                      <strong style={{ fontSize: 13.5 }}>{opt.title}</strong>
+                      {isStart ? (
+                        <span className="status-badge emerald" style={{ fontSize: 10.5 }}>
+                          <CheckIcon size={10} />
+                          <span>{t.startViewBadge}</span>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost"
+                          style={{ height: 22, fontSize: 11, padding: "0 7px" }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setDefaultLayout(opt.id);
+                          }}
+                        >
+                          {t.setAsStartView}
+                        </button>
+                      )}
+                    </div>
                     <span style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.45 }}>
                       {opt.desc}
                     </span>
-                  </button>
+                  </div>
                 );
               })}
+            </div>
+
+            <div className="settings-switch-row" style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid var(--border-subtle)" }}>
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 600 }}>{t.defaultStartLayoutLabel}</div>
+                <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>{t.defaultStartLayoutHint}</div>
+              </div>
+              <div className="segmented-group" role="radiogroup" aria-label={t.defaultStartLayoutLabel}>
+                {layoutOptions.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={defaultLayout === opt.id}
+                    className={`segmented-btn ${defaultLayout === opt.id ? "active" : ""}`}
+                    onClick={() => setDefaultLayout(opt.id)}
+                  >
+                    {opt.title}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
@@ -614,7 +661,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   />
                 </label>
                 <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12 }}>
-                  <span>Accent</span>
+                  <span>{t.colorSlotAccent}</span>
                   <input
                     type="color"
                     className="color-native-input"
@@ -647,14 +694,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     setCustomGradient({ ...customGradient, isLight: !customGradient.isLight })
                   }
                 >
-                  {customGradient.isLight ? "Light Surface" : "Dark Surface"}
+                  {customGradient.isLight ? t.lightSurface : t.darkSurface}
                 </button>
               </div>
             </div>
-          </div>
-
-          <div className="settings-section-card">
-            <CustomColorsEditor />
           </div>
         </div>
       )}
@@ -679,9 +722,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       setErrorMsg(null);
                       try {
                         await onTriggerAllBackupTargets();
-                        setStatusMessage("All enabled backup folders updated.");
+                        setStatusMessage(t.allBackupsUpdated);
                       } catch (err) {
-                        setErrorMsg(err instanceof Error ? err.message : "Backup failed.");
+                        setErrorMsg(err instanceof Error ? err.message : t.actionFailed);
                       }
                     }}
                   >
@@ -710,7 +753,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               >
                 <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr 1fr", gap: 10 }}>
                   <div>
-                    <label className="field-label">Folder Path</label>
+                    <label className="field-label">{t.folderPathLabel}</label>
                     <div style={{ display: "flex", gap: 6 }}>
                       <input
                         type="text"
@@ -728,17 +771,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     </div>
                   </div>
                   <div>
-                    <label className="field-label">Label (Optional)</label>
+                    <label className="field-label">{t.labelOptional}</label>
                     <input
                       type="text"
                       className="input input-sm"
                       value={newBkpLabel}
                       onChange={(e) => setNewBkpLabel(sanitizeLiveTextInput(e.target.value))}
-                      placeholder="e.g. USB Stick or NAS"
+                      placeholder={t.labelPlaceholder}
                     />
                   </div>
                   <div>
-                    <label className="field-label">Trigger</label>
+                    <label className="field-label">{t.triggerLabel}</label>
                     <div style={{ display: "flex", gap: 6 }}>
                       <select
                         className="input input-sm"
@@ -794,7 +837,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         style={{ width: 230 }}
                         value={newBkpPassword}
                         onChange={(e) => setNewBkpPassword(e.target.value)}
-                        placeholder={`Password (min. ${MIN_BACKUP_PASSWORD_LEN} chars)`}
+                        placeholder={fillTemplate(t.backupPasswordPlaceholder, { n: MIN_BACKUP_PASSWORD_LEN })}
                         autoComplete="off"
                       />
                     )}
@@ -827,7 +870,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           {target.enabled ? t.activeLabel : t.pausedLabel}
                         </span>
                         <span className="status-badge blue tabular-nums">
-                          {target.backup_count} Backups
+                          {target.backup_count} {t.backupsCountSuffix}
                         </span>
                       </div>
                       <div
@@ -838,7 +881,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       </div>
                       {target.last_backup_at && (
                         <div className="tabular-nums" style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
-                          Last: {target.last_backup_at}
+                          {t.lastBackupPrefix}: {target.last_backup_at}
                         </div>
                       )}
                       {target.last_error && (
@@ -894,9 +937,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           setErrorMsg(null);
                           try {
                             await onTriggerBackupTarget(target.id);
-                            setStatusMessage(`Backup saved to ${target.folder_path}`);
+                            setStatusMessage(`${t.backupSavedToPrefix} ${target.folder_path}`);
                           } catch (err) {
-                            setErrorMsg(err instanceof Error ? err.message : "Backup failed.");
+                            setErrorMsg(err instanceof Error ? err.message : t.actionFailed);
                           }
                         }}
                       >
@@ -940,7 +983,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 style={{ flex: 1, minWidth: 180 }}
                 value={backupPin}
                 onChange={(e) => setBackupPin(e.target.value)}
-                placeholder={`Backup password (min. ${MIN_BACKUP_PASSWORD_LEN} chars)`}
+                placeholder={fillTemplate(t.backupPasswordPlaceholder, { n: MIN_BACKUP_PASSWORD_LEN })}
                 autoComplete="off"
               />
               <input
@@ -949,7 +992,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 style={{ flex: 1, minWidth: 180 }}
                 value={backupPinConfirm}
                 onChange={(e) => setBackupPinConfirm(e.target.value)}
-                placeholder="Repeat backup password"
+                placeholder={t.repeatBackupPasswordPlaceholder}
                 autoComplete="off"
               />
               <button type="submit" className="btn btn-primary">
@@ -1000,12 +1043,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   value={autoLockMinutes}
                   onChange={(e) => onChangeAutoLockMinutes(Number.parseInt(e.target.value, 10) || 0)}
                 >
-                  <option value={0}>Session Lock Only</option>
-                  <option value={1}>1 Minute</option>
-                  <option value={5}>5 Minutes</option>
-                  <option value={15}>15 Minutes</option>
-                  <option value={30}>30 Minutes</option>
-                  <option value={60}>60 Minutes</option>
+                  <option value={0}>{t.autoLockSessionOnly}</option>
+                  <option value={1}>{t.autoLock1Minute}</option>
+                  <option value={5}>{fillTemplate(t.autoLockMinutes, { n: 5 })}</option>
+                  <option value={15}>{fillTemplate(t.autoLockMinutes, { n: 15 })}</option>
+                  <option value={30}>{fillTemplate(t.autoLockMinutes, { n: 30 })}</option>
+                  <option value={60}>{fillTemplate(t.autoLockMinutes, { n: 60 })}</option>
                 </select>
               </div>
             </div>
@@ -1015,9 +1058,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               className="settings-section-card"
               style={{ display: "flex", flexDirection: "column", gap: 10 }}
             >
-              <h3 className="settings-section-title">Opening Balance</h3>
+              <h3 className="settings-section-title">{t.openingBalanceTitle}</h3>
               <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                Current: {settings.opening_balance_formatted}
+                {t.currentPrefix}: {settings.opening_balance_formatted}
               </div>
               <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 4 }}>
                 <button
@@ -1025,7 +1068,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   className={`btn btn-sm ${openingNegative ? "btn-danger" : ""}`}
                   onClick={() => setOpeningNegative((v) => !v)}
                 >
-                  {openingNegative ? "Overdraft" : "Balance"}
+                  {openingNegative ? t.overdraftLabel : t.balanceLabel}
                 </button>
                 <input
                   type="text"
@@ -1046,14 +1089,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               className="settings-section-card"
               style={{ display: "flex", flexDirection: "column", gap: 10 }}
             >
-              <h3 className="settings-section-title">Change Primary PIN</h3>
+              <h3 className="settings-section-title">{t.changePrimaryPinTitle}</h3>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
                 <input
                   type="password"
                   className="input"
                   value={oldPin}
                   onChange={(e) => setOldPin(e.target.value)}
-                  placeholder="Current PIN"
+                  placeholder={t.currentPinPlaceholder}
                   autoComplete="off"
                 />
                 <input
@@ -1061,7 +1104,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   className="input"
                   value={newPin}
                   onChange={(e) => setNewPin(e.target.value)}
-                  placeholder="New PIN"
+                  placeholder={t.newPinPlaceholder}
                   autoComplete="off"
                 />
                 <input
@@ -1069,7 +1112,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   className="input"
                   value={newPinConfirm}
                   onChange={(e) => setNewPinConfirm(e.target.value)}
-                  placeholder="Repeat PIN"
+                  placeholder={t.repeatPinPlaceholder}
                   autoComplete="off"
                 />
               </div>

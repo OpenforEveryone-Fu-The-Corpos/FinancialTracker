@@ -11,7 +11,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { commands } from "../bindings";
 
-export type LayoutMode = "microsoft" | "simple";
+export type LayoutMode = "default" | "simple";
 
 export interface CustomGradientConfig {
   color1: string;
@@ -21,24 +21,6 @@ export interface CustomGradientConfig {
   accent: string;
   isLight: boolean;
 }
-
-export interface CustomColorOverrides {
-  canvasBg?: string;
-  surfaceBg?: string;
-  cardBg?: string;
-  dividerColor?: string;
-  textPrimary?: string;
-  textMuted?: string;
-  accent?: string;
-  salaryColor?: string;
-  paidColor?: string;
-  openColor?: string;
-  freeColor?: string;
-  subsAccent?: string;
-  expensesAccent?: string;
-}
-
-export type CustomColorKey = keyof CustomColorOverrides;
 
 export interface ThemeDefinition {
   id: string;
@@ -52,8 +34,8 @@ export interface ThemeDefinition {
 
 export const STORAGE_THEME_KEY = "fit_theme_id";
 export const STORAGE_CUSTOM_THEME_KEY = "fit_custom_theme_v1";
-export const STORAGE_CUSTOM_COLORS_KEY = "fit_custom_colors_v1";
 export const STORAGE_LAYOUT_KEY = "fit_layout_mode";
+export const STORAGE_DEFAULT_LAYOUT_KEY = "fit_default_layout_v1";
 
 export const DEFAULT_CUSTOM_GRADIENT: CustomGradientConfig = {
   color1: "#181030",
@@ -422,36 +404,17 @@ export const BUILTIN_THEMES: readonly ThemeDefinition[] = [
   },
 ];
 
-function normalizeToHex(color: string | undefined, fallback: string): string {
-  if (!color) return fallback;
-  const trimmed = color.trim();
-  if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) return trimmed.toLowerCase();
-  if (/^#[0-9a-fA-F]{3}$/.test(trimmed)) {
-    const r = trimmed[1];
-    const g = trimmed[2];
-    const b = trimmed[3];
-    return `#${r}${r}${g}${g}${b}${b}`.toLowerCase();
-  }
-  const rgbaMatch = trimmed.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
-  if (rgbaMatch) {
-    const toHex = (n: string) => Math.max(0, Math.min(255, Number.parseInt(n, 10) || 0)).toString(16).padStart(2, "0");
-    return `#${toHex(rgbaMatch[1])}${toHex(rgbaMatch[2])}${toHex(rgbaMatch[3])}`;
-  }
-  return fallback;
-}
-
 export interface ThemeAndLayoutContextValue {
   themeId: string;
   themes: readonly ThemeDefinition[];
   customGradient: CustomGradientConfig;
-  customColors: CustomColorOverrides;
-  resolvedColors: Record<CustomColorKey, string>;
   layout: LayoutMode;
+  /** Layout FiT opens with on start. Switching the live layout does not change it. */
+  defaultLayout: LayoutMode;
   setThemeId: (id: string) => void;
   setCustomGradient: (next: CustomGradientConfig) => void;
-  setCustomColor: (key: CustomColorKey, hex: string | null) => void;
-  resetCustomColors: () => void;
   setLayout: (next: LayoutMode) => void;
+  setDefaultLayout: (next: LayoutMode) => void;
 }
 
 function loadInitialThemeId(): string {
@@ -480,88 +443,43 @@ function loadInitialCustomGradient(): CustomGradientConfig {
   }
 }
 
-function loadInitialCustomColors(): CustomColorOverrides {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_CUSTOM_COLORS_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    const clean: CustomColorOverrides = {};
-    const allowedKeys: CustomColorKey[] = [
-      "canvasBg",
-      "surfaceBg",
-      "cardBg",
-      "dividerColor",
-      "textPrimary",
-      "textMuted",
-      "accent",
-      "salaryColor",
-      "paidColor",
-      "openColor",
-      "freeColor",
-      "subsAccent",
-      "expensesAccent",
-    ];
-    for (const key of allowedKeys) {
-      const val = parsed[key];
-      if (typeof val === "string" && /^#[0-9a-fA-F]{3,6}$/.test(val.trim())) {
-        clean[key] = normalizeToHex(val, "#ffffff");
-      }
-    }
-    return clean;
-  } catch {
-    return {};
-  }
+/** Accepts the legacy stored value "microsoft" and maps it to "default". */
+export function parseLayoutMode(raw: string | null | undefined): LayoutMode | null {
+  if (raw === "simple") return "simple";
+  if (raw === "default" || raw === "microsoft") return "default";
+  return null;
 }
 
-function loadInitialLayout(): LayoutMode {
+function loadInitialDefaultLayout(): LayoutMode {
   try {
-    const raw = window.localStorage.getItem(STORAGE_LAYOUT_KEY);
-    if (raw === "microsoft" || raw === "simple") {
-      return raw;
-    }
+    const chosen = parseLayoutMode(window.localStorage.getItem(STORAGE_DEFAULT_LAYOUT_KEY));
+    if (chosen) return chosen;
+    const legacy = parseLayoutMode(window.localStorage.getItem(STORAGE_LAYOUT_KEY));
+    if (legacy) return legacy;
   } catch {
     // ignore
   }
   return "simple";
 }
 
-const DEFAULT_RESOLVED_COLORS: Record<CustomColorKey, string> = {
-  canvasBg: "#161616",
-  surfaceBg: "#0f0f0f",
-  cardBg: "#171717",
-  dividerColor: "#333333",
-  textPrimary: "#dadada",
-  textMuted: "#8f8f8f",
-  accent: "#7f6df2",
-  salaryColor: "#44c08a",
-  paidColor: "#44c08a",
-  openColor: "#e8a94f",
-  freeColor: "#53b4f0",
-  subsAccent: "#7f6df2",
-  expensesAccent: "#dadada",
-};
-
 const ThemeContext = createContext<ThemeAndLayoutContextValue>({
   themeId: "obsidian",
   themes: BUILTIN_THEMES,
   customGradient: DEFAULT_CUSTOM_GRADIENT,
-  customColors: {},
-  resolvedColors: DEFAULT_RESOLVED_COLORS,
   layout: "simple",
+  defaultLayout: "simple",
   setThemeId: () => {},
   setCustomGradient: () => {},
-  setCustomColor: () => {},
-  resetCustomColors: () => {},
   setLayout: () => {},
+  setDefaultLayout: () => {},
 });
 
 export const ThemeAndLayoutProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [themeId, setThemeIdState] = useState<string>(loadInitialThemeId);
   const [customGradient, setCustomGradientState] =
     useState<CustomGradientConfig>(loadInitialCustomGradient);
-  const [customColors, setCustomColorsState] =
-    useState<CustomColorOverrides>(loadInitialCustomColors);
-  const [layout, setLayoutState] = useState<LayoutMode>(loadInitialLayout);
+  const [defaultLayout, setDefaultLayoutState] = useState<LayoutMode>(loadInitialDefaultLayout);
+  const [layout, setLayoutState] = useState<LayoutMode>(() => defaultLayout);
 
   const customThemeDef = useMemo<ThemeDefinition>(() => {
     const { color1, color2, color3, angle, accent, isLight } = customGradient;
@@ -586,91 +504,27 @@ export const ThemeAndLayoutProvider: React.FC<{ children: React.ReactNode }> = (
     [allThemes, themeId]
   );
 
-  const resolvedColors = useMemo<Record<CustomColorKey, string>>(() => {
-    const v = activeTheme.vars;
-    const isLight = activeTheme.isLight;
-    return {
-      canvasBg: customColors.canvasBg ?? normalizeToHex(v["--bg-canvas"], isLight ? "#f1f5f9" : "#161616"),
-      surfaceBg: customColors.surfaceBg ?? normalizeToHex(v["--bg-surface"], isLight ? "#f8fafc" : "#0f0f0f"),
-      cardBg: customColors.cardBg ?? normalizeToHex(v["--bg-card"], isLight ? "#ffffff" : "#171717"),
-      dividerColor: customColors.dividerColor ?? normalizeToHex(v["--border-strong"], isLight ? "#cbd5e1" : "#333333"),
-      textPrimary: customColors.textPrimary ?? normalizeToHex(v["--text-primary"], isLight ? "#0f172a" : "#dadada"),
-      textMuted: customColors.textMuted ?? normalizeToHex(v["--text-muted"], isLight ? "#64748b" : "#8f8f8f"),
-      accent: customColors.accent ?? normalizeToHex(v["--accent"], "#7f6df2"),
-      salaryColor: customColors.salaryColor ?? normalizeToHex(v["--accent-emerald"], "#44c08a"),
-      paidColor: customColors.paidColor ?? normalizeToHex(v["--accent-emerald"], "#44c08a"),
-      openColor: customColors.openColor ?? normalizeToHex(v["--accent-amber"], "#e8a94f"),
-      freeColor: customColors.freeColor ?? normalizeToHex(v["--accent-blue"], "#53b4f0"),
-      subsAccent: customColors.subsAccent ?? normalizeToHex(v["--accent"], "#7f6df2"),
-      expensesAccent: customColors.expensesAccent ?? normalizeToHex(v["--text-primary"], isLight ? "#0f172a" : "#dadada"),
-    };
-  }, [activeTheme, customColors]);
-
   useEffect(() => {
     const root = document.documentElement;
     for (const [k, v] of Object.entries(activeTheme.vars)) {
       root.style.setProperty(k, v);
     }
 
-    // Apply Simple 1-window semantic CSS variables
-    root.style.setProperty("--simple-divider-color", resolvedColors.dividerColor);
-    root.style.setProperty("--simple-salary-color", resolvedColors.salaryColor);
-    root.style.setProperty("--simple-paid-color", resolvedColors.paidColor);
-    root.style.setProperty("--simple-open-color", resolvedColors.openColor);
-    root.style.setProperty("--simple-free-color", resolvedColors.freeColor);
-    root.style.setProperty("--simple-subs-accent", resolvedColors.subsAccent);
-    root.style.setProperty("--simple-expenses-accent", resolvedColors.expensesAccent);
-
-    // Apply user-customized global overrides on top of the active theme
-    if (customColors.canvasBg) {
-      root.style.setProperty("--bg-canvas", customColors.canvasBg);
-      root.style.setProperty("--bg-canvas-gradient", "none");
-    }
-    if (customColors.surfaceBg) {
-      root.style.setProperty("--bg-surface", customColors.surfaceBg);
-      root.style.setProperty("--bg-nav-gradient", "none");
-    }
-    if (customColors.cardBg) {
-      root.style.setProperty("--bg-card", customColors.cardBg);
-      root.style.setProperty("--bg-hero-gradient", "none");
-    }
-    if (customColors.dividerColor) {
-      root.style.setProperty("--border-strong", customColors.dividerColor);
-      root.style.setProperty("--border-subtle", hexToRgba(customColors.dividerColor, 0.72));
-    }
-    if (customColors.textPrimary) {
-      root.style.setProperty("--text-primary", customColors.textPrimary);
-    }
-    if (customColors.textMuted) {
-      root.style.setProperty("--text-muted", customColors.textMuted);
-      root.style.setProperty("--text-secondary", hexToRgba(customColors.textMuted, 0.92));
-    }
-    if (customColors.accent) {
-      root.style.setProperty("--accent", customColors.accent);
-      root.style.setProperty("--accent-hover", customColors.accent);
-      root.style.setProperty("--accent-soft", hexToRgba(customColors.accent, 0.18));
-      root.style.setProperty("--accent-line", hexToRgba(customColors.accent, 0.48));
-    }
-    if (customColors.paidColor) {
-      root.style.setProperty("--accent-emerald", customColors.paidColor);
-      root.style.setProperty("--accent-emerald-soft", hexToRgba(customColors.paidColor, 0.16));
-      root.style.setProperty("--accent-emerald-line", hexToRgba(customColors.paidColor, 0.42));
-    }
-    if (customColors.openColor) {
-      root.style.setProperty("--accent-amber", customColors.openColor);
-      root.style.setProperty("--accent-amber-soft", hexToRgba(customColors.openColor, 0.16));
-    }
-    if (customColors.freeColor) {
-      root.style.setProperty("--accent-blue", customColors.freeColor);
-      root.style.setProperty("--accent-blue-soft", hexToRgba(customColors.freeColor, 0.16));
-    }
+    // Use the active theme translucent/soft border directly so gradient themes never get harsh white frames.
+    root.style.setProperty("--simple-divider-color", activeTheme.vars["--border-strong"] ?? "#333333");
+    root.style.setProperty("--simple-salary-color", activeTheme.vars["--accent-emerald"] ?? "#44c08a");
+    root.style.setProperty("--simple-paid-color", activeTheme.vars["--accent-emerald"] ?? "#44c08a");
+    root.style.setProperty("--simple-open-color", activeTheme.vars["--accent-amber"] ?? "#e8a94f");
+    root.style.setProperty("--simple-free-color", activeTheme.vars["--accent-blue"] ?? "#53b4f0");
+    root.style.setProperty("--simple-subs-accent", activeTheme.vars["--accent"] ?? "#7f6df2");
+    root.style.setProperty("--simple-expenses-accent", activeTheme.vars["--text-primary"] ?? "#dadada");
 
     root.dataset.theme = activeTheme.id;
     root.dataset.themeMode = activeTheme.isLight ? "light" : "dark";
     if ("__TAURI_INTERNALS__" in window) {
       void commands.setWindowDarkFrame(!activeTheme.isLight).catch(() => {});
     }
-  }, [activeTheme, customColors, resolvedColors]);
+  }, [activeTheme]);
 
   useEffect(() => {
     document.documentElement.dataset.layout = layout;
@@ -680,8 +534,8 @@ export const ThemeAndLayoutProvider: React.FC<{ children: React.ReactNode }> = (
     const onReset = () => {
       setThemeIdState("obsidian");
       setCustomGradientState(DEFAULT_CUSTOM_GRADIENT);
-      setCustomColorsState({});
       setLayoutState("simple");
+      setDefaultLayoutState("simple");
     };
     window.addEventListener("fit://local-storage-reset", onReset);
     return () => window.removeEventListener("fit://local-storage-reset", onReset);
@@ -707,36 +561,19 @@ export const ThemeAndLayoutProvider: React.FC<{ children: React.ReactNode }> = (
     }
   }, []);
 
-  const setCustomColor = useCallback((key: CustomColorKey, hex: string | null) => {
-    setCustomColorsState((prev) => {
-      const next: CustomColorOverrides = { ...prev };
-      if (!hex) {
-        delete next[key];
-      } else {
-        next[key] = normalizeToHex(hex, "#ffffff");
-      }
-      try {
-        window.localStorage.setItem(STORAGE_CUSTOM_COLORS_KEY, JSON.stringify(next));
-      } catch {
-        // ignore
-      }
-      return next;
-    });
-  }, []);
-
-  const resetCustomColors = useCallback(() => {
-    setCustomColorsState({});
+  const setLayout = useCallback((next: LayoutMode) => {
+    setLayoutState(next);
     try {
-      window.localStorage.removeItem(STORAGE_CUSTOM_COLORS_KEY);
+      window.localStorage.setItem(STORAGE_LAYOUT_KEY, next);
     } catch {
       // ignore
     }
   }, []);
 
-  const setLayout = useCallback((next: LayoutMode) => {
-    setLayoutState(next);
+  const setDefaultLayout = useCallback((next: LayoutMode) => {
+    setDefaultLayoutState(next);
     try {
-      window.localStorage.setItem(STORAGE_LAYOUT_KEY, next);
+      window.localStorage.setItem(STORAGE_DEFAULT_LAYOUT_KEY, next);
     } catch {
       // ignore
     }
@@ -747,27 +584,23 @@ export const ThemeAndLayoutProvider: React.FC<{ children: React.ReactNode }> = (
       themeId,
       themes: allThemes,
       customGradient,
-      customColors,
-      resolvedColors,
       layout,
+      defaultLayout,
       setThemeId,
       setCustomGradient,
-      setCustomColor,
-      resetCustomColors,
       setLayout,
+      setDefaultLayout,
     }),
     [
       themeId,
       allThemes,
       customGradient,
-      customColors,
-      resolvedColors,
       layout,
+      defaultLayout,
       setThemeId,
       setCustomGradient,
-      setCustomColor,
-      resetCustomColors,
       setLayout,
+      setDefaultLayout,
     ]
   );
 

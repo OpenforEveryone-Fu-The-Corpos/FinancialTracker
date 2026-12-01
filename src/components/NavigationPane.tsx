@@ -8,9 +8,11 @@
 // in all copies and derivative works.
 // ============================================================================
 
-import React from "react";
+import React, { useState } from "react";
+import { sanitizeDashFree, sanitizeLiveTextInput, blockMinusKeyDown } from "../api/client";
 import { useI18n } from "../i18n";
-import { LandmarkIcon, OverviewIcon, RepeatIcon, VaultIcon } from "./Icons";
+import { ContextMenuEntry, useContextMenu } from "./ContextMenu";
+import { LandmarkIcon, OverviewIcon, RenameIcon, RepeatIcon, TrashIcon, VaultIcon } from "./Icons";
 
 export type AppPage = "overview" | "subscriptions" | "debts" | "settings";
 
@@ -31,6 +33,8 @@ interface NavigationPaneProps {
   categories: NavCategoryItem[];
   activeCategoryId: string;
   onSelectCategory: (id: string) => void;
+  onRenameCategory?: (categoryId: string, nextTitle: string) => Promise<void>;
+  onDeleteCategory?: (categoryId: string) => Promise<void>;
   autoLockMinutes: number;
 }
 
@@ -65,11 +69,52 @@ export const NavigationPane: React.FC<NavigationPaneProps> = ({
   categories,
   activeCategoryId,
   onSelectCategory,
+  onRenameCategory,
+  onDeleteCategory,
   autoLockMinutes,
 }) => {
   const { t } = useI18n();
+  const ctx = useContextMenu();
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+
+  const commitRename = async (cat: NavCategoryItem) => {
+    const cleaned = sanitizeDashFree(renameDraft);
+    setRenamingId(null);
+    if (!cleaned || cleaned === cat.title || !onRenameCategory) return;
+    await onRenameCategory(cat.id, cleaned).catch(() => {});
+  };
+
+  const openCategoryMenu = (e: React.MouseEvent, cat: NavCategoryItem) => {
+    if (!onRenameCategory && !onDeleteCategory) return;
+    const entries: ContextMenuEntry[] = [{ id: "hdr", header: cat.title }];
+    if (onRenameCategory) {
+      entries.push({
+        id: "rename",
+        label: t.contextRename,
+        icon: <RenameIcon size={13} />,
+        onSelect: () => {
+          setRenameDraft(cat.title);
+          setRenamingId(cat.id);
+        },
+      });
+    }
+    if (onDeleteCategory) {
+      if (entries.length > 1) entries.push({ id: "sep", separator: true });
+      entries.push({
+        id: "delete",
+        label: t.deleteItem,
+        icon: <TrashIcon size={13} />,
+        danger: true,
+        onSelect: () => onDeleteCategory(cat.id),
+      });
+    }
+    ctx.openAt(e, entries);
+  };
+
   return (
     <nav className="nav-pane" aria-label={t.navAriaLabel}>
+      {ctx.menu}
       <div className="nav-section-group">
         <NavItem
           label={t.navOverview}
@@ -101,6 +146,34 @@ export const NavigationPane: React.FC<NavigationPaneProps> = ({
           <div className="nav-categories-list">
             {categories.map((cat) => {
               const selected = page === "overview" && activeCategoryId === cat.id;
+              if (renamingId === cat.id) {
+                return (
+                  <div key={cat.id} className="nav-item nav-item-compact" style={{ padding: "3px 6px" }}>
+                    <span className="nav-item-icon">
+                      <span className="nav-category-dot" style={{ background: cat.color }} />
+                    </span>
+                    <input
+                      type="text"
+                      className="input input-sm"
+                      style={{ flex: 1, height: 24, fontSize: 12 }}
+                      value={renameDraft}
+                      autoFocus
+                      onKeyDown={(e) => {
+                        blockMinusKeyDown(e);
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          void commitRename(cat);
+                        } else if (e.key === "Escape") {
+                          e.preventDefault();
+                          setRenamingId(null);
+                        }
+                      }}
+                      onChange={(e) => setRenameDraft(sanitizeLiveTextInput(e.target.value))}
+                      onBlur={() => void commitRename(cat)}
+                    />
+                  </div>
+                );
+              }
               return (
                 <button
                   key={cat.id}
@@ -108,6 +181,8 @@ export const NavigationPane: React.FC<NavigationPaneProps> = ({
                   className={`nav-item nav-item-compact ${selected ? "selected" : ""}`}
                   aria-pressed={selected}
                   onClick={() => onSelectCategory(cat.id)}
+                  onContextMenu={(e) => openCategoryMenu(e, cat)}
+                  title={onRenameCategory || onDeleteCategory ? t.contextMenuHint : undefined}
                 >
                   <span className="nav-item-icon">
                     <span className="nav-category-dot" style={{ background: cat.color }} />
@@ -136,7 +211,7 @@ export const NavigationPane: React.FC<NavigationPaneProps> = ({
           <span className="nav-profile-name">{t.navProfileName}</span>
           <span className="nav-profile-sub">
             {autoLockMinutes > 0
-              ? `${t.navAutoLockPrefix} ${autoLockMinutes} min`
+              ? `${t.navAutoLockPrefix} ${autoLockMinutes} ${t.minutesShort}`
               : t.navAutoLockOff}
           </span>
         </div>
