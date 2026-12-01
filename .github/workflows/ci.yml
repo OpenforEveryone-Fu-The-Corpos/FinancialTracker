@@ -1,0 +1,34 @@
+# ============================================================================
+# A Project by Studio DLLusion (https://www.dllusion.com)
+# Required Notice: Copyright (c) 2026 DLLusion (https://www.dllusion.com) / .keng (https://www.youtube.com/channel/UC4IqXVd9iyJKWGw0u-aQWBg)
+#
+# Created for the free community, against corporate exploitation.
+# Studio name "DLLusion", website "www.dllusion.com", author name ".keng"
+# and the official YouTube channel link must remain intact and unaltered
+# in all copies and derivative works.
+# ============================================================================
+
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: cargo test --workspace
+      - run: npm run build
+      - name: RustSec advisories
+        run: |
+          cargo install cargo-audit --locked
+          cargo audit

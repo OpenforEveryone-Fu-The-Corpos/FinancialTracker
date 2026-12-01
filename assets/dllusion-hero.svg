@@ -1,0 +1,205 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 440" width="1200" height="440" role="img" aria-labelledby="heroTitle heroDesc">
+  <title id="heroTitle">FinancialTracker (FiT) · Studio DLLusion · www.dllusion.com</title>
+  <desc id="heroDesc">FinancialTracker (FiT), 100% offline encrypted local budget tracker, subscriptions workbench, and financial vault for Windows by Studio DLLusion and .keng.</desc>
+  <defs>
+    <linearGradient id="obsidianChassis" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#07080C" />
+      <stop offset="55%" stop-color="#0B0E15" />
+      <stop offset="100%" stop-color="#0D1017" />
+    </linearGradient>
+    <pattern id="grid32" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#FFFFFF" stroke-opacity="0.03" stroke-width="1" />
+    </pattern>
+    <radialGradient id="crimsonAura" cx="16%" cy="30%" r="48%">
+      <stop offset="0%" stop-color="#FF1E2D" stop-opacity="0.16" />
+      <stop offset="100%" stop-color="#FF1E2D" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="emeraldAura" cx="80%" cy="42%" r="46%">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.13" />
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="topAccentBar" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FF1E2D" />
+      <stop offset="48%" stop-color="#10B981" />
+      <stop offset="100%" stop-color="#1E2433" />
+    </linearGradient>
+    <linearGradient id="emeraldMark" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#10B981" />
+      <stop offset="100%" stop-color="#047857" />
+    </linearGradient>
+  </defs>
+
+  <!-- Obsidian Chassis and 32px Precision Grid -->
+  <rect x="1" y="1" width="1198" height="438" rx="14" fill="url(#obsidianChassis)" stroke="#1E2433" stroke-width="2" />
+  <rect x="2" y="2" width="1196" height="436" rx="13" fill="url(#grid32)" />
+  <rect x="2" y="2" width="1196" height="436" rx="13" fill="url(#crimsonAura)" />
+  <rect x="2" y="2" width="1196" height="436" rx="13" fill="url(#emeraldAura)" />
+  <rect x="44" y="1" width="1112" height="3" fill="url(#topAccentBar)" />
+
+  <!-- 4 Crimson HUD Corner L Brackets -->
+  <path d="M 16 38 L 16 16 L 38 16" fill="none" stroke="#FF1E2D" stroke-width="2" stroke-linecap="square" />
+  <path d="M 1162 16 L 1184 16 L 1184 38" fill="none" stroke="#FF1E2D" stroke-width="2" stroke-linecap="square" />
+  <path d="M 16 402 L 16 424 L 38 424" fill="none" stroke="#FF1E2D" stroke-width="2" stroke-linecap="square" />
+  <path d="M 1162 424 L 1184 424 L 1184 402" fill="none" stroke="#FF1E2D" stroke-width="2" stroke-linecap="square" />
+
+  <!-- Left Column: Studio Crest, FiT Identity, Telemetry and Credit -->
+  <g transform="translate(48, 42)">
+    <!-- Studio Crest Pill -->
+    <rect x="0" y="0" width="348" height="28" rx="6" fill="#0B0D14" stroke="#242B3B" stroke-width="1" />
+    <rect x="0" y="4" width="3" height="20" rx="1.5" fill="#FF1E2D" />
+    <circle cx="16" cy="14" r="3.5" fill="#FF1E2D" />
+    <text x="28" y="18.5" font-family="Cascadia Mono, Consolas, Courier New, monospace" font-size="11" font-weight="700" letter-spacing="1.1" fill="#94A3B8">
+      STUDIO <tspan fill="#FFFFFF" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="900">DLL</tspan><tspan fill="#FF1E2D" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="900">usion</tspan> · <tspan fill="#10B981">WWW.DLLUSION.COM</tspan>
+    </text>
+
+    <!-- Emerald FiT Emblem + FINANCIALTRACKER -->
+    <g transform="translate(0, 52)">
+      <rect x="0" y="0" width="52" height="52" rx="11" fill="url(#emeraldMark)" stroke="#34D399" stroke-opacity="0.45" stroke-width="1.2" />
+      <text x="26" y="34" text-anchor="middle" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="22" font-weight="900" letter-spacing="0.5" fill="#FFFFFF">FiT</text>
+
+      <text x="68" y="29" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="34" font-weight="900" letter-spacing="1.8" fill="#F8FAFC">FINANCIALTRACKER</text>
+      <text x="70" y="49" font-family="Cascadia Mono, Consolas, Courier New, monospace" font-size="11.5" font-weight="700" letter-spacing="1.4" fill="#10B981">
+        LOCAL ENCRYPTED FINANCIAL VAULT · WINDOWS 10 / 11
+      </text>
+    </g>
+
+    <!-- Crisp 2 Line Summary -->
+    <text x="0" y="144" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#F1F5F9">
+      Your money is your business. Not theirs.
+    </text>
+    <text x="0" y="170" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="500" fill="#94A3B8">
+      Payday cycles, recurring subscriptions, SEPA IBAN debts &amp; encrypted backups.
+    </text>
+    <text x="0" y="191" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="500" fill="#94A3B8">
+      Zero cloud servers, zero telemetry, zero paywalls, zero corporate control.
+    </text>
+
+    <!-- 4 Telemetry Pills -->
+    <g transform="translate(0, 214)">
+      <rect x="0" y="0" width="112" height="28" rx="5" fill="#0B0F17" stroke="#243044" stroke-width="1" />
+      <circle cx="13" cy="14" r="3" fill="#10B981" />
+      <text x="62" y="18" text-anchor="middle" font-family="Cascadia Mono, Consolas, monospace" font-size="10.5" font-weight="700" fill="#E2E8F0">100% OFFLINE</text>
+
+      <rect x="122" y="0" width="146" height="28" rx="5" fill="#0A1915" stroke="#10B981" stroke-opacity="0.45" stroke-width="1" />
+      <text x="195" y="18" text-anchor="middle" font-family="Cascadia Mono, Consolas, monospace" font-size="10.5" font-weight="700" fill="#34D399">SQLCIPHER AES 256</text>
+
+      <rect x="278" y="0" width="114" height="28" rx="5" fill="#0B0F17" stroke="#243044" stroke-width="1" />
+      <text x="335" y="18" text-anchor="middle" font-family="Cascadia Mono, Consolas, monospace" font-size="10.5" font-weight="700" fill="#FFFFFF">DPAPI SEALED</text>
+
+      <rect x="402" y="0" width="102" height="28" rx="5" fill="#1C0C11" stroke="#FF1E2D" stroke-opacity="0.55" stroke-width="1" />
+      <text x="453" y="18" text-anchor="middle" font-family="Cascadia Mono, Consolas, monospace" font-size="10.5" font-weight="700" fill="#FF6B72">NO CORPOS</text>
+    </g>
+
+    <!-- Founder Credit -->
+    <line x1="0" y1="264" x2="504" y2="264" stroke="#1C2230" stroke-width="1" />
+    <text x="0" y="290" font-family="Cascadia Mono, Consolas, Courier New, monospace" font-size="12" font-weight="700" letter-spacing="0.6" fill="#94A3B8">
+      FOUNDED &amp; ENGINEERED BY <tspan fill="#FFFFFF">.KENG</tspan> · <tspan fill="#10B981">WWW.DLLUSION.COM</tspan>
+    </text>
+  </g>
+
+  <!-- Right Column: Detailed Vector Desktop UI Preview of FiT (x=600..1152) -->
+  <g>
+    <!-- Desktop Window Frame -->
+    <rect x="600" y="34" width="552" height="330" rx="10" fill="#090C12" stroke="#262F42" stroke-width="1.5" />
+    <!-- Window TitleBar -->
+    <path d="M 601 44 A 9 9 0 0 1 610 35 L 1142 35 A 9 9 0 0 1 1151 44 L 1151 65 L 601 65 Z" fill="#07090E" />
+    <line x1="601" y1="65" x2="1151" y2="65" stroke="#1E2534" stroke-width="1" />
+
+    <!-- TitleBar Content -->
+    <rect x="614" y="43" width="14" height="14" rx="3.5" fill="url(#emeraldMark)" />
+    <text x="621" y="53" text-anchor="middle" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="900" fill="#FFFFFF">F</text>
+    <text x="636" y="54" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#E2E8F0">
+      FiT · Local Financial Vault
+    </text>
+    <text x="1084" y="54" text-anchor="end" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="800">
+      <tspan fill="#FFFFFF">DLL</tspan><tspan fill="#FF1E2D">usion</tspan>
+    </text>
+    <line x1="1102" y1="50" x2="1110" y2="50" stroke="#64748B" stroke-width="1.2" />
+    <rect x="1118" y="46" width="7" height="7" fill="none" stroke="#64748B" stroke-width="1.1" />
+    <path d="M 1133 46 L 1140 53 M 1140 46 L 1133 53" stroke="#94A3B8" stroke-width="1.2" />
+
+    <!-- Navigation Rail -->
+    <path d="M 601 65 L 728 65 L 728 363 L 610 363 A 9 9 0 0 1 601 354 Z" fill="#0B0E15" />
+    <line x1="728" y1="65" x2="728" y2="363" stroke="#1C2333" stroke-width="1" />
+
+    <!-- Active Nav Item -->
+    <rect x="609" y="78" width="110" height="27" rx="5" fill="#0E241E" stroke="#10B981" stroke-opacity="0.45" stroke-width="1" />
+    <rect x="609" y="83" width="3" height="17" rx="1.5" fill="#10B981" />
+    <text x="622" y="96" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#FFFFFF">Overview</text>
+
+    <!-- Inactive Nav Items -->
+    <text x="622" y="125" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" fill="#94A3B8">Subscriptions</text>
+    <text x="622" y="151" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" fill="#94A3B8">Debts &amp; IBAN</text>
+    <text x="622" y="177" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" fill="#94A3B8">Categories</text>
+    <text x="622" y="203" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" fill="#94A3B8">Vault Settings</text>
+
+    <!-- Nav Rail Lock Badge -->
+    <rect x="609" y="308" width="110" height="44" rx="6" fill="#091B16" stroke="#10B981" stroke-opacity="0.55" stroke-width="1" />
+    <rect x="619" y="320" width="9" height="7" rx="1.5" fill="none" stroke="#34D399" stroke-width="1.2" />
+    <path d="M 621 320 L 621 317.5 A 2.5 2.5 0 0 1 626 317.5 L 626 320" fill="none" stroke="#34D399" stroke-width="1.2" />
+    <text x="634" y="326" font-family="Cascadia Mono, Consolas, monospace" font-size="8.5" font-weight="700" fill="#34D399">AES 256 + DPAPI</text>
+    <text x="619" y="342" font-family="Cascadia Mono, Consolas, monospace" font-size="8" font-weight="600" fill="#6EE7B7">NTFS USER SEALED</text>
+
+    <!-- Main UI Workspace: Payday Cycle Balance Card -->
+    <rect x="740" y="78" width="400" height="100" rx="8" fill="#101520" stroke="#222B3D" stroke-width="1" />
+    <text x="754" y="98" font-family="Cascadia Mono, Consolas, monospace" font-size="9.5" font-weight="700" letter-spacing="0.8" fill="#94A3B8">AVAILABLE UNTIL PAYDAY</text>
+    <rect x="1038" y="84" width="88" height="19" rx="9.5" fill="#0B2920" stroke="#10B981" stroke-opacity="0.5" stroke-width="1" />
+    <text x="1082" y="97" text-anchor="middle" font-family="Cascadia Mono, Consolas, monospace" font-size="9" font-weight="700" fill="#34D399">14 DAYS LEFT</text>
+
+    <text x="754" y="133" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="26" font-weight="800" fill="#FFFFFF">€ 1.842,50</text>
+    <text x="920" y="133" font-family="Cascadia Mono, Consolas, monospace" font-size="11.5" font-weight="700" fill="#34D399">€ 131,60 / DAY</text>
+
+    <!-- Segmented Allocation Bar -->
+    <rect x="754" y="148" width="372" height="8" rx="4" fill="#1A2233" />
+    <rect x="754" y="148" width="144" height="8" rx="4" fill="#10B981" />
+    <rect x="902" y="148" width="76" height="8" rx="2" fill="#F59E0B" />
+    <text x="754" y="170" font-family="Cascadia Mono, Consolas, monospace" font-size="8.5" font-weight="600" fill="#34D399">PAID € 912,00</text>
+    <text x="866" y="170" font-family="Cascadia Mono, Consolas, monospace" font-size="8.5" font-weight="600" fill="#FBBF24">OPEN € 445,00</text>
+    <text x="1126" y="170" text-anchor="end" font-family="Cascadia Mono, Consolas, monospace" font-size="8.5" font-weight="600" fill="#94A3B8">CARRYOVER +€ 210,00</text>
+
+    <!-- Recurring Billing Timeline Card -->
+    <rect x="740" y="188" width="400" height="82" rx="8" fill="#101520" stroke="#222B3D" stroke-width="1" />
+    <text x="754" y="207" font-family="Cascadia Mono, Consolas, monospace" font-size="9.5" font-weight="700" letter-spacing="0.8" fill="#94A3B8">CYCLE BILLING TIMELINE</text>
+    <text x="1126" y="207" text-anchor="end" font-family="Cascadia Mono, Consolas, monospace" font-size="9" font-weight="700" fill="#34D399">ONE CLICK SETTLE READY</text>
+
+    <line x1="762" y1="234" x2="1118" y2="234" stroke="#253045" stroke-width="2.5" stroke-linecap="round" />
+    <line x1="762" y1="234" x2="948" y2="234" stroke="#10B981" stroke-width="2.5" stroke-linecap="round" />
+
+    <!-- Today Marker -->
+    <line x1="948" y1="216" x2="948" y2="248" stroke="#10B981" stroke-width="1.5" stroke-dasharray="2 2" />
+    <circle cx="786" cy="234" r="5" fill="#10B981" stroke="#090C12" stroke-width="1.5" />
+    <circle cx="860" cy="234" r="5" fill="#10B981" stroke="#090C12" stroke-width="1.5" />
+    <circle cx="948" cy="234" r="5.5" fill="#FFFFFF" stroke="#10B981" stroke-width="2" />
+    <circle cx="1028" cy="234" r="5" fill="#F59E0B" stroke="#090C12" stroke-width="1.5" />
+    <circle cx="1096" cy="234" r="5" fill="#FF1E2D" stroke="#090C12" stroke-width="1.5" />
+
+    <text x="786" y="258" text-anchor="middle" font-family="Cascadia Mono, Consolas, monospace" font-size="8.5" fill="#94A3B8">D01</text>
+    <text x="860" y="258" text-anchor="middle" font-family="Cascadia Mono, Consolas, monospace" font-size="8.5" fill="#94A3B8">D08</text>
+    <text x="948" y="258" text-anchor="middle" font-family="Cascadia Mono, Consolas, monospace" font-size="8.5" font-weight="700" fill="#34D399">TODAY</text>
+    <text x="1028" y="258" text-anchor="middle" font-family="Cascadia Mono, Consolas, monospace" font-size="8.5" fill="#FBBF24">D22</text>
+    <text x="1096" y="258" text-anchor="middle" font-family="Cascadia Mono, Consolas, monospace" font-size="8.5" fill="#FF6B72">D28</text>
+
+    <!-- Bottom Strip: Masked SEPA IBAN and Vault Lock Status -->
+    <rect x="740" y="280" width="400" height="72" rx="8" fill="#101520" stroke="#222B3D" stroke-width="1" />
+    <text x="754" y="300" font-family="Cascadia Mono, Consolas, monospace" font-size="9" font-weight="700" fill="#94A3B8">DEBTS · SEPA IBAN GUARD</text>
+    <text x="754" y="321" font-family="Cascadia Mono, Consolas, monospace" font-size="11.5" font-weight="700" fill="#F1F5F9">DE89 •••• •••• •••• 3000</text>
+    <text x="754" y="339" font-family="Cascadia Mono, Consolas, monospace" font-size="8.5" font-weight="600" fill="#34D399">MASKED · 20S CLIPBOARD WIPE</text>
+
+    <line x1="964" y1="292" x2="964" y2="340" stroke="#222B3D" stroke-width="1" />
+
+    <text x="978" y="300" font-family="Cascadia Mono, Consolas, monospace" font-size="9" font-weight="700" fill="#94A3B8">SECURITY BOUNDARY</text>
+    <text x="978" y="321" font-family="Cascadia Mono, Consolas, monospace" font-size="11" font-weight="700" fill="#10B981">AES 256 + DPAPI</text>
+    <rect x="978" y="329" width="112" height="16" rx="3" fill="#1C0C11" stroke="#FF1E2D" stroke-opacity="0.5" stroke-width="1" />
+    <text x="1034" y="340" text-anchor="middle" font-family="Cascadia Mono, Consolas, monospace" font-size="8" font-weight="700" fill="#FF6B72">STRICT AIR GAP</text>
+  </g>
+
+  <!-- Bottom Bar -->
+  <path d="M 2 386 L 1198 386 L 1198 426 A 12 12 0 0 1 1186 438 L 14 438 A 12 12 0 0 1 2 426 Z" fill="#06070B" />
+  <line x1="2" y1="386" x2="1198" y2="386" stroke="#1E2433" stroke-width="1" />
+  <text x="48" y="417" font-family="Cascadia Mono, Consolas, Courier New, monospace" font-size="11.5" font-weight="700" letter-spacing="0.7" fill="#94A3B8">
+    OFFICIAL STUDIO RELEASE · <tspan fill="#FFFFFF" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="900">DLL</tspan><tspan fill="#FF1E2D" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="900">usion</tspan> · <tspan fill="#10B981">WWW.DLLUSION.COM</tspan> · FOUNDED BY <tspan fill="#FFFFFF">.KENG</tspan>
+  </text>
+  <text x="1152" y="417" text-anchor="end" font-family="Cascadia Mono, Consolas, Courier New, monospace" font-size="11" font-weight="700" letter-spacing="0.7" fill="#94A3B8">
+    POLYFORM NONCOMMERCIAL 1.0.0
+  </text>
+</svg>

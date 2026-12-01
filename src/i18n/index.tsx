@@ -1,0 +1,509 @@
+// ============================================================================
+// A Project by Studio DLLusion (https://www.dllusion.com)
+// Required Notice: Copyright (c) 2026 DLLusion (https://www.dllusion.com) / .keng (https://www.youtube.com/channel/UC4IqXVd9iyJKWGw0u-aQWBg)
+//
+// Created for the free community, against corporate exploitation.
+// Studio name "DLLusion", website "www.dllusion.com", author name ".keng"
+// and the official YouTube channel link must remain intact and unaltered
+// in all copies and derivative works.
+// ============================================================================
+
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { sanitizeDashFree } from "../api/client";
+import { CheckIcon, ChevronDownIcon } from "../components/Icons";
+import { applyActiveStrings, EN_STRINGS, UiStrings } from "../strings";
+import { BUILTIN_LANGUAGES, BUILTIN_TRANSLATIONS, LanguageMeta } from "./locales";
+
+export const STORAGE_LOCALE_KEY = "fit_locale";
+export const STORAGE_CUSTOM_LOCALES_KEY = "fit_custom_locales_v1";
+
+/** Extended world ISO 639-1 / BCP-47 language codes resolvable via WebView2 Intl.DisplayNames */
+const EXTENDED_ISO_CODES: readonly string[] = [
+  "sq", "hy", "az", "eu", "be", "bs", "my", "km", "ka", "GL", "gu", "ha", "is",
+  "ig", "ga", "jv", "kn", "kk", "ky", "lo", "la", "lb", "mk", "mg", "ml", "mt",
+  "mi", "mr", "mn", "ne", "or", "ps", "pa", "qu", "sm", "gd", "sn", "sd", "si",
+  "so", "su", "tg", "te", "tk", "uz", "cy", "xh", "yi", "yo", "zu", "am", "ti",
+  "ku", "ckb", "ug", "bo", "as", "bho", "ceb", "co", "eo", "fy", "haw", "hmn",
+  "ht", "ilo", "rw", "kri", "ln", "lg", "mai", "mni", "lus", "ny", "om", "sa",
+  "nso", "st", "ts", "tt", "ak", "bm", "ee", "ff", "gn", "iu", "kl", "kr",
+];
+
+const RTL_CODES = new Set(["ar", "fa", "he", "ur", "ps", "sd", "yi", "ckb", "ug", "dv"]);
+
+export interface CustomLanguagePack {
+  code: string;
+  nativeName: string;
+  englishName: string;
+  rtl?: boolean;
+  strings: Partial<UiStrings>;
+}
+
+function detectInitialLocale(): string {
+  try {
+    const stored = window.localStorage.getItem(STORAGE_LOCALE_KEY);
+    if (stored && stored.trim()) return stored.trim();
+  } catch {
+    // ignore storage errors
+  }
+  const nav = (typeof navigator !== "undefined" ? navigator.language : "de") || "de";
+  const lower = nav.toLowerCase();
+  if (lower.startsWith("zh-tw") || lower.startsWith("zh-hk")) return "zh-TW";
+  if (lower.startsWith("zh")) return "zh-CN";
+  const base = lower.split("-")[0];
+  const exact = BUILTIN_LANGUAGES.find((l) => l.code.toLowerCase() === lower);
+  if (exact) return exact.code;
+  const byBase = BUILTIN_LANGUAGES.find((l) => l.code.toLowerCase() === base);
+  if (byBase) return byBase.code;
+  return "de";
+}
+
+function loadCustomPacks(): Record<string, CustomLanguagePack> {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_CUSTOM_LOCALES_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, CustomLanguagePack>;
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveCustomPacks(packs: Record<string, CustomLanguagePack>): void {
+  try {
+    window.localStorage.setItem(STORAGE_CUSTOM_LOCALES_KEY, JSON.stringify(packs));
+  } catch {
+    // ignore
+  }
+}
+
+function buildWorldLanguageList(customPacks: Record<string, CustomLanguagePack>): LanguageMeta[] {
+  const out: LanguageMeta[] = [];
+  const seen = new Set<string>();
+
+  for (const pack of Object.values(customPacks)) {
+    const key = pack.code.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push({
+        code: pack.code,
+        nativeName: pack.nativeName,
+        englishName: pack.englishName,
+        rtl: pack.rtl ?? RTL_CODES.has(key),
+        isCustom: true,
+      });
+    }
+  }
+
+  for (const lang of BUILTIN_LANGUAGES) {
+    const key = lang.code.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(lang);
+    }
+  }
+
+  // Dynamically discover ~90 additional world languages via Intl.DisplayNames so virtually every language is selectable
+  try {
+    if (typeof Intl !== "undefined" && "DisplayNames" in Intl) {
+      const enNames = new Intl.DisplayNames(["en"], { type: "language" });
+      for (const rawCode of EXTENDED_ISO_CODES) {
+        const code = rawCode.toLowerCase();
+        if (seen.has(code)) continue;
+        let nativeLabel = code;
+        let engLabel = code;
+        try {
+          const selfNames = new Intl.DisplayNames([code], { type: "language" });
+          nativeLabel = selfNames.of(code) ?? code;
+          engLabel = enNames.of(code) ?? code;
+        } catch {
+          continue;
+        }
+        if (!engLabel || engLabel.toLowerCase() === code) continue;
+        seen.add(code);
+        out.push({
+          code,
+          nativeName: nativeLabel.charAt(0).toUpperCase() + nativeLabel.slice(1),
+          englishName: engLabel,
+          rtl: RTL_CODES.has(code),
+        });
+      }
+    }
+  } catch {
+    // fallback to BUILTIN_LANGUAGES only
+  }
+
+  return out;
+}
+
+export function resolveStringsForLocale(
+  locale: string,
+  customPacks: Record<string, CustomLanguagePack>
+): UiStrings {
+  const custom = customPacks[locale];
+  const baseCode = locale.split("-")[0];
+  const builtinExact = BUILTIN_TRANSLATIONS[locale];
+  const builtinBase = BUILTIN_TRANSLATIONS[baseCode];
+
+  return {
+    ...EN_STRINGS,
+    ...(builtinBase ?? {}),
+    ...(builtinExact ?? {}),
+    ...(custom?.strings ?? {}),
+  };
+}
+
+export interface I18nContextValue {
+  locale: string;
+  isRtl: boolean;
+  t: UiStrings;
+  languages: LanguageMeta[];
+  setLocale: (code: string) => void;
+  importLanguagePackJson: (rawJson: string) => LanguageMeta;
+  exportLanguagePackJson: (code?: string) => string;
+  monthNamesFull: string[];
+  monthNamesShort: string[];
+  weekdayShortEu: string[];
+}
+
+const initialCode = typeof window !== "undefined" ? detectInitialLocale() : "de";
+const initialCustom = typeof window !== "undefined" ? loadCustomPacks() : {};
+const initialDict = resolveStringsForLocale(initialCode, initialCustom);
+applyActiveStrings(initialDict);
+
+const I18nContext = createContext<I18nContextValue>({
+  locale: initialCode,
+  isRtl: false,
+  t: initialDict,
+  languages: [...BUILTIN_LANGUAGES],
+  setLocale: () => {},
+  importLanguagePackJson: () => BUILTIN_LANGUAGES[0],
+  exportLanguagePackJson: () => "{}",
+  monthNamesFull: [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+  ],
+  monthNamesShort: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+  weekdayShortEu: ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"],
+});
+
+export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [locale, setLocaleState] = useState<string>(initialCode);
+  const [customPacks, setCustomPacks] = useState<Record<string, CustomLanguagePack>>(initialCustom);
+
+  const languages = useMemo(() => buildWorldLanguageList(customPacks), [customPacks]);
+
+  const activeMeta = useMemo(
+    () =>
+      languages.find((l) => l.code.toLowerCase() === locale.toLowerCase()) ?? {
+        code: locale,
+        nativeName: locale,
+        englishName: locale,
+        rtl: RTL_CODES.has(locale.split("-")[0].toLowerCase()),
+      },
+    [languages, locale]
+  );
+
+  const isRtl = Boolean(activeMeta.rtl);
+
+  const t = useMemo(() => {
+    const resolved = resolveStringsForLocale(locale, customPacks);
+    applyActiveStrings(resolved);
+    return resolved;
+  }, [locale, customPacks]);
+
+  useEffect(() => {
+    applyActiveStrings(t);
+    document.documentElement.lang = locale;
+    document.documentElement.dir = isRtl ? "rtl" : "ltr";
+  }, [locale, isRtl, t]);
+
+  useEffect(() => {
+    const onReset = () => {
+      setCustomPacks({});
+      setLocaleState(detectInitialLocale());
+    };
+    window.addEventListener("fit://local-storage-reset", onReset);
+    return () => window.removeEventListener("fit://local-storage-reset", onReset);
+  }, []);
+
+  const setLocale = useCallback((nextCode: string) => {
+    const clean = nextCode.trim() || "de";
+    setLocaleState(clean);
+    try {
+      window.localStorage.setItem(STORAGE_LOCALE_KEY, clean);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const importLanguagePackJson = useCallback(
+    (rawJson: string): LanguageMeta => {
+      const parsed = JSON.parse(rawJson) as Record<string, unknown>;
+      if (!parsed || typeof parsed !== "object") {
+        throw new Error("Invalid language JSON file.");
+      }
+
+      let code = typeof parsed.code === "string" ? parsed.code.trim() : "";
+      let nativeName = typeof parsed.nativeName === "string" ? parsed.nativeName.trim() : "";
+      let englishName = typeof parsed.englishName === "string" ? parsed.englishName.trim() : "";
+      const rtl = typeof parsed.rtl === "boolean" ? parsed.rtl : undefined;
+
+      const rawStrings =
+        parsed.strings && typeof parsed.strings === "object"
+          ? (parsed.strings as Record<string, unknown>)
+          : parsed;
+
+      const cleanStrings: Partial<UiStrings> = {};
+      for (const key of Object.keys(EN_STRINGS) as Array<keyof UiStrings>) {
+        const val = rawStrings[key];
+        if (typeof val === "string" && val.trim()) {
+          cleanStrings[key] = sanitizeDashFree(val);
+        }
+      }
+
+      if (Object.keys(cleanStrings).length === 0) {
+        throw new Error("No valid translation keys found in JSON.");
+      }
+
+      if (!code) code = `custom_${Date.now().toString(36)}`;
+      if (!nativeName) nativeName = code;
+      if (!englishName) englishName = nativeName;
+
+      const pack: CustomLanguagePack = {
+        code,
+        nativeName,
+        englishName,
+        rtl,
+        strings: cleanStrings,
+      };
+
+      setCustomPacks((prev) => {
+        const next = { ...prev, [code]: pack };
+        saveCustomPacks(next);
+        return next;
+      });
+      setLocale(code);
+
+      return {
+        code,
+        nativeName,
+        englishName,
+        rtl,
+        isCustom: true,
+      };
+    },
+    [setLocale]
+  );
+
+  const exportLanguagePackJson = useCallback(
+    (targetCode?: string): string => {
+      const code = targetCode ?? locale;
+      const meta = languages.find((l) => l.code === code) ?? activeMeta;
+      const dict = resolveStringsForLocale(code, customPacks);
+      return JSON.stringify(
+        {
+          code: meta.code,
+          nativeName: meta.nativeName,
+          englishName: meta.englishName,
+          rtl: Boolean(meta.rtl),
+          strings: dict,
+        },
+        null,
+        2
+      );
+    },
+    [locale, languages, activeMeta, customPacks]
+  );
+
+  const { monthNamesFull, monthNamesShort, weekdayShortEu } = useMemo(() => {
+    try {
+      const fmtFull = new Intl.DateTimeFormat(locale, { month: "long" });
+      const fmtShort = new Intl.DateTimeFormat(locale, { month: "short" });
+      const fmtDay = new Intl.DateTimeFormat(locale, { weekday: "short" });
+      const full = Array.from({ length: 12 }, (_, m) =>
+        sanitizeDashFree(fmtFull.format(new Date(2026, m, 15)))
+      );
+      const short = Array.from({ length: 12 }, (_, m) =>
+        sanitizeDashFree(fmtShort.format(new Date(2026, m, 15)))
+      );
+      // 2026-01-05 is a Monday
+      const days = Array.from({ length: 7 }, (_, d) =>
+        sanitizeDashFree(fmtDay.format(new Date(2026, 0, 5 + d))).slice(0, 3)
+      );
+      return { monthNamesFull: full, monthNamesShort: short, weekdayShortEu: days };
+    } catch {
+      return {
+        monthNamesFull: [
+          "January", "February", "March", "April", "May", "June",
+          "July", "August", "September", "October", "November", "December",
+        ],
+        monthNamesShort: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+        weekdayShortEu: ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"],
+      };
+    }
+  }, [locale]);
+
+  const value = useMemo<I18nContextValue>(
+    () => ({
+      locale,
+      isRtl,
+      t,
+      languages,
+      setLocale,
+      importLanguagePackJson,
+      exportLanguagePackJson,
+      monthNamesFull,
+      monthNamesShort,
+      weekdayShortEu,
+    }),
+    [
+      locale,
+      isRtl,
+      t,
+      languages,
+      setLocale,
+      importLanguagePackJson,
+      exportLanguagePackJson,
+      monthNamesFull,
+      monthNamesShort,
+      weekdayShortEu,
+    ]
+  );
+
+  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
+};
+
+export function useI18n(): I18nContextValue {
+  return useContext(I18nContext);
+}
+
+export interface LanguagePickerProps {
+  compact?: boolean;
+  align?: "left" | "right";
+}
+
+export const LanguagePicker: React.FC<LanguagePickerProps> = ({
+  compact = false,
+  align = "right",
+}) => {
+  const { locale, languages, setLocale, t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const selected = useMemo(
+    () =>
+      languages.find((l) => l.code.toLowerCase() === locale.toLowerCase()) ?? {
+        code: locale,
+        nativeName: locale.toUpperCase(),
+        englishName: locale.toUpperCase(),
+      },
+    [languages, locale]
+  );
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return languages;
+    return languages.filter(
+      (l) =>
+        l.nativeName.toLowerCase().includes(q) ||
+        l.englishName.toLowerCase().includes(q) ||
+        l.code.toLowerCase().includes(q)
+    );
+  }, [languages, query]);
+
+  useEffect(() => {
+    if (!open) return;
+    const raf = window.requestAnimationFrame(() => inputRef.current?.focus());
+    const onDown = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <div ref={wrapRef} style={{ position: "relative", display: "inline-flex" }}>
+      <button
+        type="button"
+        className={`btn ${compact ? "btn-sm btn-ghost" : "btn-sm"}`}
+        onClick={() => {
+          setQuery("");
+          setOpen((v) => !v);
+        }}
+        title={t.languageLabel}
+        aria-label={t.languageLabel}
+        style={{ gap: 6 }}
+      >
+        <span style={{ fontWeight: 600, fontSize: 11, opacity: 0.8 }}>
+          {selected.code.toUpperCase()}
+        </span>
+        {!compact && <span>{selected.nativeName}</span>}
+        <ChevronDownIcon size={11} />
+      </button>
+
+      {open && (
+        <div
+          className="category-picker-popover"
+          style={{
+            minWidth: 250,
+            maxHeight: 330,
+            right: align === "right" ? 0 : undefined,
+            left: align === "left" ? 0 : undefined,
+            zIndex: 1200,
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <input
+            ref={inputRef}
+            type="text"
+            className="input input-sm category-picker-search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t.searchLanguagePlaceholder}
+          />
+          <div className="category-picker-list" style={{ maxHeight: 255 }}>
+            {filtered.map((lang) => {
+              const isSel = lang.code.toLowerCase() === locale.toLowerCase();
+              return (
+                <button
+                  key={lang.code}
+                  type="button"
+                  className={`category-picker-option ${isSel ? "selected" : ""}`}
+                  onClick={() => {
+                    setLocale(lang.code);
+                    setOpen(false);
+                  }}
+                >
+                  <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", minWidth: 0 }}>
+                    <span style={{ fontWeight: 600, fontSize: 12.5 }}>
+                      {lang.nativeName}
+                      {lang.isCustom ? " ★" : ""}
+                    </span>
+                    <span style={{ fontSize: 10.5, color: "var(--text-muted)" }}>
+                      {lang.englishName} ({lang.code})
+                    </span>
+                  </span>
+                  {isSel && <CheckIcon size={12} className="text-emerald" />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
